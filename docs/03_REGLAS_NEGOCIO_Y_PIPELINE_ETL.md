@@ -113,19 +113,19 @@ Existen **únicamente 3 tipos de operación oficiales** en Ágora Plus (`Private
 
 ### Regla 7: Fecha Efectiva, Frecuencia del Cron, Resiliencia HTTP y Reconciliación 404
 
-#### 7.1. Fecha Efectiva en UI y Filtros (`COALESCE(dateClosed, dateAnnounced)`)
-* La tabla de Operaciones muestra `tx.dateClosed || tx.dateAnnounced` (priorizando la fecha de cierre/concreción sobre la fecha de firma/creación).
-* El filtro de rango de fechas en `/api/operations` aplica exactamente la misma regla lógica (`COALESCE`): si `dateClosed` existe, filtra por `dateClosed`; solo si `dateClosed` es `null`, filtra por `dateAnnounced`.
+#### 7.1. Fecha Efectiva Canónica y Homologación entre Módulos (`COALESCE(dateClosed, dateAnnounced)`) — `v5.11.5`
+* Todos los módulos muestran `tx.dateClosed || tx.dateAnnounced` (priorizando la fecha de cierre/concreción sobre la fecha de firma/creación).
+* **Consistencia 100% entre Operaciones, Jurisdicciones y Clasificación:** Los tres endpoints (`/api/operations`, `/api/metrics/countries` y `/api/metrics/firms`) aplican exactamente la misma regla lógica de fecha efectiva (`COALESCE`), el mismo filtro de familias transaccionales (`M&A`, `Emisiones`, `Financiamientos`) y la agregación canónica de país sin duplicar montos en operaciones multi-industria o multi-firma.
 
-#### 7.2. Frecuencia del Cron de Sincronización (`vercel.json`)
-* El cron en Vercel está configurado a una frecuencia de **cada 4 horas (`0 */4 * * *`)** (en lugar de la corrida diaria anterior).
-* Esto garantiza que cualquier nueva publicación, edición de abogados/empresas (ej. caso *Inversora Juramento*) o ajuste de industrias realizado por el equipo editorial durante el día se refleje en Ágora pocas horas después de guardarse en Drupal.
+#### 7.2. Frecuencia del Cron de Sincronización (`vercel.json`) y Lote Único (`v5.11.6`)
+* El cron en Vercel corre **cada 4 horas (`0 */4 * * *`)** con una **guardia de idempotencia de 15 minutos** para evitar ejecuciones duplicadas.
+* Para minimizar la carga de CPU y consultas SQL (`COUNT(*)` y `JOIN`s) en el servidor Cloudways de Drupal, el ETL obtiene los 50 registros más recientes en **1 única petición HTTP (`BATCH_SIZE = 50, MAX_BATCHES = 1`)** en lugar de 10 llamadas fragmentadas.
 
 #### 7.3. Resiliencia y Reintentos Automáticos en el Pipeline HTTP
-* Para mitigar microcortes o caídas temporales de red entre Vercel y el servidor Cloudways de Drupal (errores 502/504 o `ETIMEDOUT`), la función de extracción ejecuta **reintentos automáticos con retroceso exponencial** (`fetchWithRetry`), esperando 1.5s antes del reintento para garantizar que ningún lote quede en 0 registros por fallos esporádicos.
+* Para mitigar microcortes o caídas temporales de red entre Vercel y el servidor Cloudways de Drupal (errores 502/504 o `ETIMEDOUT`), la función de extracción ejecuta **reintentos automáticos** (`1.5s` de espera) antes de desistir.
 
-#### 7.4. Reconciliación Concurrente por Lotes de Nodos Eliminados (HTTP 404)
-* En cada corrida del cron (`/api/sync-drupal`), el paso 4 toma los 40 casos más recientes (`id LIKE 'drupal-13%'`) y un lote rotativo de 40 casos antiguos para verificar su existencia en el portal.
-* Para no saturar el servidor Nginx de Drupal con 80 solicitudes simultáneas, las comprobaciones se procesan en **lotes de 5 solicitudes concurrentes** con timeout individual de 4.5 segundos.
-* Si Drupal responde `HTTP 404` (nodo eliminado físicamente por fusión o descarte editorial, como el caso *Greystar* `node/136856`), Ágora ejecuta de inmediato `deleteIfExists(transactionId)` eliminando la operación y sus tablas puente en cascada. Si responde 200/301/403, actualiza `updatedAt` para rotar el ciclo en la siguiente ejecución.
+#### 7.4. Reconciliación 404 Inteligente y Secuencial de Nodos Eliminados (`v5.11.6`)
+* En cada corrida del cron (`/api/sync-drupal`), el paso 4 construye el conjunto de **~250 nodos activos más recientes** de Drupal leyendo 2 páginas adicionales secuenciales (`page=1..2`, `limit=100`) y pre-filtra contra ellas las **200 transacciones más recientes en BD** más 5 casos rotativos antiguos.
+* Únicamente los nodos **ausentes** del listado activo de Drupal (tope de **4 nodos por corrida**, máximo 2 en paralelo) se validan mediante `HEAD https://lexlatin.com/node/{nid}` con un timeout extendido de **15 segundos** (dado que el módulo `search404` de Drupal tarda ~8–12s en responder un 404).
+* Si Drupal responde `HTTP 404` (nodo eliminado físicamente por fusión o descarte editorial, como los casos *Greystar* `node/136856` o *Brava Energía* `node/136682`), Ágora ejecuta de inmediato `deleteIfExists(transactionId)` eliminando la operación y sus tablas puente en cascada. Si responde `200`/`301`/`403`, actualiza `updatedAt` para avanzar el cursor rotativo.
 

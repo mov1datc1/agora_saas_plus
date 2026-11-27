@@ -1,7 +1,7 @@
 # 🏗️ 01. Arquitectura de la Solución — Ágora Plus SaaS
 
-> **Versión:** 5.11.4  
-> **Última actualización:** 5 de noviembre de 2026  
+> **Versión:** 5.11.10  
+> **Última actualización:** 27 de noviembre de 2026  
 > **Dominio Producción:** [https://www.agora-lexlatin.com](https://www.agora-lexlatin.com)  
 > **Repositorio:** `github.com/mov1datc1/agora_saas_plus` (`dev` → `main`)
 
@@ -63,11 +63,11 @@ flowchart LR
 | **Librería UI** | React + Tailwind CSS v4 + Framer Motion | `19.2.4` |
 | **ORM & Pooler** | Prisma ORM + `@prisma/adapter-pg` (`pg`) | `7.8.0` (Max 2 conn/instancia hacia puerto `6543`) |
 | **Base de Datos** | PostgreSQL en Supabase | `15.x` |
-| **Autenticación** | Supabase Auth (`@supabase/ssr`) | Sesiones vía cookies + soporte PKCE y OTP |
+| **Autenticación** | Supabase Auth (`@supabase/ssr`) | Sesiones vía cookies HTTP-only + verificación server-side `verifyOtp(token_hash)` en dominio propio |
 | **Visualización** | Recharts + `react-simple-maps` + `d3-scale` | Mapas Mercator interactivos + gráficos dinámicos |
 | **Copilot IA** | Vercel AI SDK + OpenAI `gpt-4o-mini` | Tool-Calling determinístico sobre Prisma |
 | **Pagos y Facturación** | Stripe Live Mode (`acct_1NvmaWA8zDaMc9Ma`) | Checkout, Billing Portal y Webhook `/api/webhook` |
-| **Emails Transaccionales** | Resend (`soporte@agora-lexlatin.com`) | 6 plantillas dinámicas administrables en BD |
+| **Emails Transaccionales** | Resend (`soporte@agora-lexlatin.com`) | 7 plantillas dinámicas administrables en BD (HTML + texto plano + `replyTo`) |
 | **Fuente de Datos** | Módulo Drupal Custom `agora_api` | `GET https://lexlatin.com/api/agora/transactions` |
 
 ---
@@ -105,8 +105,8 @@ erDiagram
 
 ### 3.2. Tablas del Core SaaS, Seguridad y Auditoría
 * **`User`**: Usuarios con roles (`USER`, `ADMIN`, `SUPERADMIN`), tipo de cuenta (`INDIVIDUAL`, `CORPORATE`, `CORPORATE_3`), jerarquía corporativa (`parentId`), control de acceso (`isActive`), y auditoría de sesión (`firstLoginAt`, `lastLoginAt`).
-* **`Subscription`**: Estado de suscripción sincronizado con Stripe (`TRIAL`, `ACTIVE`, `PAST_DUE`, `CANCELED`, `INCOMPLETE`), `trialEndsAt`, `trialReminderSentAt`, `currentPeriodEnd`.
-* **`EmailTemplate`**: Las 6 plantillas HTML editables desde `/dashboard/admin/smtp` (`WELCOME`, `REMINDER_TRIAL`, `TRIAL_CANCELLED`, `PAYMENT_SUCCESS`, `DUNNING`, `UPCOMING_RENEWAL`).
+* **`Subscription`**: Estado de suscripción sincronizado con Stripe (`TRIAL`, `ACTIVE`, `PAST_DUE`, `CANCELED`, `INCOMPLETE`), `trialEndsAt`, `trialReminderSentAt`, `currentPeriodEnd`, `cancelAtPeriodEnd`.
+* **`EmailTemplate`**: Las 7 plantillas HTML editables desde `/dashboard/admin/smtp` (`WELCOME`, `REMINDER_TRIAL`, `TRIAL_CANCELLED`, `PAYMENT_SUCCESS`, `DUNNING`, `UPCOMING_RENEWAL`, `PASSWORD_RESET`).
 * **`SystemConfig`**: Configuración global en vivo (restricciones de trial, visibilidad de métricas/rankings, modo mantenimiento, webhooks de CRM y etiquetas GHL).
 * **`CronLog` y `SyncJob`**: Bitácora de ejecuciones automáticas y manuales del ETL y auditoría de suscripciones.
 
@@ -117,21 +117,28 @@ erDiagram
 1. **Explorador de Operaciones (`/dashboard/operations` → `GET /api/operations`)**:
    * Filtrado server-side combinado por **País(es)**, **Rango de Fechas** (usando fecha efectiva `COALESCE(dateClosed, dateAnnounced)`), **Valor Económico (USD)**, **Firma de Abogados (con sede)**, **Industria** (busca en todas las industrias asociadas vía `TransactionIndustry`), **Abogado**, **Tipo de Operación** (`M&A`, `Financiamientos`, `Emisiones`) y **Búsqueda de texto libre**.
    * Panel lateral de resumen con KPIs en vivo (Total operaciones, Valor Agregado USD, Ticket Promedio USD).
-   * Drawer de detalle de transacción (`GET /api/transactions/[id]`) y exportación nativa a **PDF** y **Excel**.
+   * Drawer de detalle de transacción (`GET /api/transactions/[id]`) y exportación nativa a **PDF** y **Excel** (incluyendo columna `Extracto / Resumen` sanitizada).
 2. **Clasificación de Firmas (`/dashboard/metrics/firms` → `GET /api/metrics/firms`)**:
-   * Ranking centrado en país (por defecto México, con priorización de Latinoamérica) ordenable por número de operaciones o monto público acumulado (USD), desglosando operaciones públicas vs. confidenciales.
+   * Ranking centrado en país (por defecto México, con priorización de Latinoamérica) ordenable por número de operaciones o monto público acumulado (USD), desglosando operaciones públicas vs. confidenciales y tarjeta lateral sincronizada dinámicamente con el líder #1 de cada rubro.
+   * **Alineación Canónica (`v5.11.5`)**: Utiliza el mismo criterio `COALESCE(dateClosed, dateAnnounced)` y agregación de país que `Operaciones` y `Jurisdicciones` para que los totales de operaciones y montos coincidan al 100%.
+   * **Exportación Excel Multi-Hoja (`v5.11.8`)**: Hoja 1 (*Clasificación de Firmas*) con columna `Resumen de Operaciones` visible directamente + Hoja 2 (*Operaciones y Extractos*) con 1 fila por operación y extracto completo.
 3. **Jurisdicciones e Industrias — Storytelling en 3 Niveles (`/dashboard/metrics/countries` → `GET /api/metrics/countries`)**:
-   * **Nivel 1:** Mapa interactivo Mercator con volumen y monto acumulado por jurisdicción.
+   * **Nivel 1:** Mapa interactivo Mercator con volumen y monto acumulado por jurisdicción (sin doble conteo en transacciones multi-industria).
    * **Nivel 2:** Desglose de industrias activas en el país seleccionado (contabilizando todas las industrias asociadas en `TransactionIndustry`) + gráfico Donut de participación sectorial.
-   * **Nivel 3:** Ranking de firmas líderes dentro del binomio `[Industria] × [País]`.
+   * **Nivel 3:** Ranking de firmas líderes dentro del binomio `[Industria] × [País]` con exportación Excel Multi-Hoja incluyendo `Resumen de Operaciones` y `Operaciones y Extractos`.
 4. **Ágora Copilot (`/dashboard/copilot` → `POST /api/chat`)**:
    * Asistente analítico impulsado por IA con herramientas conectadas directamente a Prisma (`getTopFirms`, `getTopIndustries`, `getTopCountries`, `searchTransactions`, `getMarketSummary`).
-5. **Gatekeeper de Suscripciones y Candado Anti-Abuso**:
-   * Validación central en `src/app/dashboard/layout.tsx`: bloquea inmediatamente cuentas con `isActive === false`, `status === 'CANCELED'` o `TRIAL` vencido, redirigiendo a `/deactivated`.
-   * **Candado de 1 Prueba por Correo:** Si un email ya tuvo prueba previa, `/register` y `/api/public-checkout` omiten los 15 días de trial y dirigen al pago inmediato del plan oficial.
-6. **Pipeline de Sincronización ETL y Reconciliación Continua (`/api/sync-drupal`)**:
-   * **Frecuencia:** Automatizado vía Vercel Crons cada 4 horas (`0 */4 * * *`).
-   * **Resiliencia HTTP:** Doble intento con *exponential backoff* para evitar fallos por microcortes de red entre Vercel y Cloudways.
-   * **Reconciliación 404 Concurrente por Lotes:** Verifica 40 casos recientes + 40 casos rotativos en bloques de 5 consultas para purgar operaciones eliminadas de Drupal sin sobrecargar Nginx.
+5. **Autenticación, Recuperación de Contraseña y Enlace Mágico en Dominio Propio (`v5.11.10`)**:
+   * **Rutas:** `/login` (`login`, `loginWithMagicLink`), `/forgot-password` (`sendPasswordResetLink`), `/auth/callback` (`verifyOtp` / `exchangeCodeForSession`) y `/reset-password` (`ResetPasswordClient`).
+   * **Regla de Enlaces en Dominio Propio (`token_hash`):** Tanto la recuperación de contraseña como el Enlace Mágico generan el token vía `supabaseAdmin.auth.admin.generateLink` y construyen el enlace directamente sobre **`https://www.agora-lexlatin.com/auth/callback?token_hash=<hashed_token>&type=<recovery|magiclink>&next=<ruta>`** en lugar de exponer URLs de `*.supabase.co`. Esto evita que Supabase recorte `redirect_to` hacia `/` y alinea el dominio del botón con el remitente `soporte@agora-lexlatin.com` para asegurar entrega en bandeja principal de Gmail/Outlook.
+   * **Envío y Validación Estricta:** Despachado vía **Resend** con versión HTML + texto plano (`text`) + `replyTo: soporte@agora-lexlatin.com`. Si Resend y el fallback fallan, el formulario muestra error explícito y nunca un falso positivo.
+6. **Gatekeeper de Suscripciones, Cancelación Diferida y Candado Anti-Abuso (`v5.11.7` / `v5.11.9`)**:
+   * Validación central en `src/app/dashboard/layout.tsx` y `src/app/(auth)/login/actions.ts`: bloquea cuentas con `isActive === false`, `status === 'CANCELED'`, `TRIAL` vencido o suscripción pagada con `cancelAtPeriodEnd === true` cuyo `currentPeriodEnd < now`.
+   * **Cancelación Diferida:** Los usuarios con suscripción pagada (`ACTIVE`) que cancelan conservan acceso total hasta `currentPeriodEnd` (`cancel_at_period_end: true` en Stripe); las bajas durante `TRIAL` son inmediatas. Ver contrato detallado en [`04_INTEGRACION_STRIPE_Y_CICLO_SUSCRIPCIONES.md`](./04_INTEGRACION_STRIPE_Y_CICLO_SUSCRIPCIONES.md).
+   * **Candado de 1 Prueba por Correo:** Si un email ya tuvo prueba previa, `/register`, `/api/checkout` y `/api/public-checkout` omiten los 15 días de trial y dirigen al pago inmediato.
+7. **Pipeline de Sincronización ETL y Reconciliación Optimizada (`/api/sync-drupal` — `v5.11.6`)**:
+   * **Frecuencia y Guardia de Idempotencia:** Automatizado vía Vercel Crons cada 4 horas (`0 */4 * * *`) con guardia anti-duplicados de 15 minutos.
+   * **Extracción Consolidada (Bajo CPU en Drupal):** Lote único (`BATCH_SIZE = 50, MAX_BATCHES = 1`) en 1 sola llamada HTTP a `/api/agora/transactions` con reintento automático.
+   * **Reconciliación 404 Secuencial:** Pre-filtra las últimas 200 transacciones contra los 250 nodos activos más recientes de Drupal y verifica un máximo de 4 candidatos ausentes (`HEAD /node/{nid}`, timeout `15s` para tolerar el módulo `search404` de Drupal, máximo 2 concurrentes).
    * **Filtrado Canónico de Clones:** Purga notas matrices con tipo `- None -` o multi-área y mantiene los clones no publicados que contienen los datos específicos de cada transacción.
 

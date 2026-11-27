@@ -1,6 +1,6 @@
 # 04 — Integración con Stripe y Ciclo de Vida de Suscripciones (Ágora Plus)
 
-> **Última actualización:** `2026-11-23` (`v5.11.9`)  
+> **Última actualización:** `2026-11-27` (`v5.11.10`)  
 > **Entorno de Producción:** `https://www.agora-lexlatin.com`  
 > **Versión de API Stripe:** `2026-05-27.dahlia` ([`src/lib/stripe.ts`](../src/lib/stripe.ts))  
 > **Endpoint de Webhooks:** `POST https://www.agora-lexlatin.com/api/webhook`
@@ -148,6 +148,7 @@ Gestionables desde `/dashboard/admin/smtp` (tabla `EmailTemplate`):
 * `PAYMENT_SUCCESS` — Confirmación de cobro mensual exitoso (`invoice.payment_succeeded` con `amount_paid > 0`).
 * `DUNNING` — Aviso de fallo de cobro / tarjeta rechazada (`invoice.payment_failed` y `status: PAST_DUE`).
 * `UPCOMING_RENEWAL` — Aviso previo de renovación automática (`invoice.upcoming`, solo si está activa y sin baja programada).
+* `PASSWORD_RESET` — Recuperación segura de contraseña (`/forgot-password`, usa `{{resetUrl}}` apuntando a dominio propio `www.agora-lexlatin.com/auth/callback?token_hash=...&type=recovery&next=/reset-password`).
 
 ---
 
@@ -192,3 +193,25 @@ main();
 '
 ```
 El acceso expirará automáticamente al alcanzarse `currentPeriodEnd` (tanto en tiempo real por `DashboardLayout` como por el webhook de Stripe / cron diario).
+
+### Caso D: Usuario no recibe correo de recuperación de contraseña o Enlace Mágico (`v5.11.10`)
+1. **Verificar dominio exacto de uso:** Confirmar que el usuario esté entrando por **`https://www.agora-lexlatin.com/forgot-password`** (y no en un dominio preview viejo de Vercel sin `RESEND_API_KEY`).
+2. **Verificar envío en Resend:** Revisar **`resend.com/emails`** (estado `Delivered`/`Bounced`) y **`resend.com/logs`** (errores `4xx`/`429`).
+3. **Regla de dominio propio (`token_hash`):** Nunca enviar el `action_link` crudo de `*.supabase.co` en correos de recuperación o Magic Link, ya que Supabase puede recortar `redirect_to` hacia `/` y Gmail/Outlook pueden marcarlo como phishing. Usar siempre `https://www.agora-lexlatin.com/auth/callback?token_hash=<hashed_token>&type=<recovery|magiclink>&next=<ruta>` (ya implementado en [`src/app/(auth)/forgot-password/actions.ts`](../src/app/(auth)/forgot-password/actions.ts) y [`src/app/(auth)/login/actions.ts`](../src/app/(auth)/login/actions.ts)).
+4. **Generar enlace de recuperación de emergencia manualmente (sin esperar correo):**
+   ```bash
+   cd agora-plus && python3 -c '
+   import json, urllib.request, urllib.parse
+   env = dict(line.strip().split("=", 1) for line in open(".env.local") if line.strip() and not line.startswith("#") and "=" in line)
+   sb_url = env["NEXT_PUBLIC_SUPABASE_URL"].strip("\"\x27")
+   sb_key = env["SUPABASE_SERVICE_ROLE_KEY"].strip("\"\x27")
+   req = urllib.request.Request(
+       f"{sb_url}/auth/v1/admin/generate_link",
+       data=json.dumps({"type": "recovery", "email": "correo@ejemplo.com"}).encode(),
+       headers={"apikey": sb_key, "Authorization": f"Bearer {sb_key}", "Content-Type": "application/json"},
+       method="POST"
+   )
+   ht = json.loads(urllib.request.urlopen(req).read().decode())["hashed_token"]
+   print(f"https://www.agora-lexlatin.com/auth/callback?token_hash={urllib.parse.quote(ht)}&type=recovery&next=/reset-password")
+   '
+   ```
