@@ -22,7 +22,8 @@ export async function POST(req: Request) {
       include: { subscription: true }
     })
 
-    if (!dbUser || (dbUser.subscription?.status !== 'ACTIVE' && dbUser.subscription?.status !== 'TRIAL' && dbUser.role !== 'ADMIN')) {
+    const isAdmin = dbUser?.role === 'ADMIN' || dbUser?.role === 'SUPERADMIN'
+    if (!dbUser || (dbUser.subscription?.status !== 'ACTIVE' && dbUser.subscription?.status !== 'TRIAL' && !isAdmin)) {
       return new NextResponse('Debes tener una suscripción activa o de prueba para usar Ágora Copilot.', { status: 403 })
     }
 
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
 
     const isTrial = !dbUser.subscription || dbUser.subscription.status === 'TRIAL'
 
-    if (isTrial && usage.queries > 5 && dbUser.role !== 'ADMIN') {
+    if (isTrial && usage.queries > 5 && !isAdmin) {
       return new NextResponse('Has alcanzado el límite de 5 consultas mensuales.', { status: 429 })
     }
 

@@ -1,7 +1,7 @@
 # 🏗️ 01. Arquitectura de la Solución — Ágora Plus SaaS
 
-> **Versión:** 5.11.10  
-> **Última actualización:** 27 de noviembre de 2026  
+> **Versión:** 5.12.0  
+> **Última actualización:** 18 de diciembre de 2026  
 > **Dominio Producción:** [https://www.agora-lexlatin.com](https://www.agora-lexlatin.com)  
 > **Repositorio:** `github.com/mov1datc1/agora_saas_plus` (`dev` → `main`)
 
@@ -126,8 +126,9 @@ erDiagram
    * **Nivel 1:** Mapa interactivo Mercator con volumen y monto acumulado por jurisdicción (sin doble conteo en transacciones multi-industria).
    * **Nivel 2:** Desglose de industrias activas en el país seleccionado (contabilizando todas las industrias asociadas en `TransactionIndustry`) + gráfico Donut de participación sectorial.
    * **Nivel 3:** Ranking de firmas líderes dentro del binomio `[Industria] × [País]` con exportación Excel Multi-Hoja incluyendo `Resumen de Operaciones` y `Operaciones y Extractos`.
-4. **Ágora Copilot (`/dashboard/copilot` → `POST /api/chat`)**:
-   * Asistente analítico impulsado por IA con herramientas conectadas directamente a Prisma (`getTopFirms`, `getTopIndustries`, `getTopCountries`, `searchTransactions`, `getMarketSummary`).
+4. **Ágora Copilot & BI Studio (`/dashboard/copilot` → `POST /api/chat`, `GET /api/reports/firms`, `POST /api/reports/intelligence` — `v5.12.0`)**:
+   * **Pestaña Chat IA:** Asistente analítico conversacional impulsado por OpenAI `gpt-4o-mini` conectado directamente a Prisma.
+   * **Pestaña Reportes Inteligentes 360° (PDF):** Estudio B2B para generar reportes ejecutivos vendibles a firmas legales (seleccionando firma consolidada o sedes específicas, jurisdicción, horizonte 3M/6M/4S/3A/YTD y servicio), con matriz Prime vs. Emergentes, evolución multi-horizonte, entidades financieras, radar White-Space, abogados líderes, corredores cross-border, diagnóstico IA y exportación a **PDF Ejecutivo Vectorial (8 páginas A4)** y **Excel BI (8 hojas)**.
 5. **Autenticación, Recuperación de Contraseña y Enlace Mágico en Dominio Propio (`v5.11.10`)**:
    * **Rutas:** `/login` (`login`, `loginWithMagicLink`), `/forgot-password` (`sendPasswordResetLink`), `/auth/callback` (`verifyOtp` / `exchangeCodeForSession`) y `/reset-password` (`ResetPasswordClient`).
    * **Regla de Enlaces en Dominio Propio (`token_hash`):** Tanto la recuperación de contraseña como el Enlace Mágico generan el token vía `supabaseAdmin.auth.admin.generateLink` y construyen el enlace directamente sobre **`https://www.agora-lexlatin.com/auth/callback?token_hash=<hashed_token>&type=<recovery|magiclink>&next=<ruta>`** en lugar de exponer URLs de `*.supabase.co`. Esto evita que Supabase recorte `redirect_to` hacia `/` y alinea el dominio del botón con el remitente `soporte@agora-lexlatin.com` para asegurar entrega en bandeja principal de Gmail/Outlook.

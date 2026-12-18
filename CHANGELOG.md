@@ -2,6 +2,25 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.12.0] — 2026-12-18 📊 Ágora BI Studio: Generador de Reportes Inteligentes 360° en PDF Ejecutivo y Excel BI
+
+### 🚀 Nuevo Modelo de Producto B2B dentro de Ágora Copilot (`/dashboard/copilot`)
+- **Nueva Pestaña `Reportes Inteligentes 360° (PDF)` en Ágora Copilot**:
+  - Diseñada para que el equipo de LexLatin genere reportes ejecutivos personalizados de alto valor comercial para cualquier firma legal (y sus sedes individuales o consolidadas) con cadencia trimestral, semestral, anual o personalizada, sin que la firma necesite un analista de datos interno.
+- **Selector Inteligente de Firma + Multi-Sede (`GET /api/reports/firms`)**:
+  - Agrupa automáticamente todas las firmas activas de Ágora por nombre base y permite elegir **toda la firma consolidada** o **1 o varias sedes específicas** (ej. *Cuatrecasas - México*, *Cuatrecasas - Chile*, *Cuatrecasas - Colombia*, *DLA Piper*, *Ritch Mueller*, etc.), junto con jurisdicción benchmark y alcance de servicio (`Agregado`, `M&A`, `Financiamientos`, `Emisiones`).
+- **Motor Analítico 360° Multi-Horizonte (`POST /api/reports/intelligence`)**:
+  - **Scorecard 360°**: Operaciones, monto acumulado, cuota de mercado por volumen y valor, ranking competitivo, ticket promedio, % cross-border y track record histórico.
+  - **Narrativa Estratégica con IA (`gpt-4o-mini` + fallback determinístico)**: Resumen ejecutivo, fortalezas competitivas, oportunidades comerciales White-Space, posicionamiento frente a competidores y hoja de ruta trimestral.
+  - **Evolución Temporal en 3 Horizontes**: Mes a mes (últimos 6 meses), últimos 4 semestres y evolución trienal (últimos 3 años) con gráficos interactivos Recharts y SVG vectoriales.
+  - **Matriz de KPIs Prime (Top 10) vs. Otras Firmas**: Cruce por servicio y por operaciones con Entidades Financieras + índice de concentración Prime.
+  - **Rankings Multi-Año**: Top 10 Firmas Prime, Top 10 Firmas Emergentes (#11–#20), Mix por Servicio, Desempeño por Sede, Top 10 Industrias + **Radar White-Space**, Top 10 **Entidades Financieras** y Top 10 **Empresas Corporativas** (con etiqueta automática `Relación Activa` vs. `★ Prospecto Objetivo`).
+  - **Inteligencia Interna 360°**: Abogados/Socios más activos, Corredores Cross-Border, Firmas Co-Asesoras frecuentes y Top 5 Casos Emblemáticos de la Firma y del Mercado.
+- **Exportador PDF Ejecutivo Vectorial (8 Páginas A4) + Paquete Excel BI (8 Hojas)** (`src/lib/reportPdfGenerator.ts`):
+  - Genera un PDF listo para Comité de Dirección con portada editorial oscura de Ágora/LexLatin, gráficos SVG vectoriales nítidos, encabezados/pies de página y saltos de página exactos A4, más exportación complementaria a libro Excel BI de 8 pestañas.
+
+---
+
 ## [5.11.11] — 2026-12-18 🧹 Reconciliación Rotativa 404 Sin Repetición y Purga Preventiva Oct–Dic 2026
 
 ### 🔄 Corrección de Bloqueo en Rotación de Reconciliación 404 (`/api/sync-drupal`)
