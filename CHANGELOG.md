@@ -2,6 +2,20 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.11.11] — 2026-12-18 🧹 Reconciliación Rotativa 404 Sin Repetición y Purga Preventiva Oct–Dic 2026
+
+### 🔄 Corrección de Bloqueo en Rotación de Reconciliación 404 (`/api/sync-drupal`)
+- **Fin del Ciclo Repetitivo sobre los Mismos 4 Nodos**:
+  - Se detectó que en la versión anterior, `recentTxs` consultaba los últimos 200 registros ordenados por `id DESC` sin excluir registros ya verificados recientemente, provocando que `.slice(0, 4)` evaluara repetidamente los mismos 4 nodos en cada ejecución del cron e impidiera alcanzar nodos borrados semanas después (como `drupal-137113`, *Parque Eólico Tizimín II*).
+  - Ahora el paso 4:
+    1. Lee las páginas secuenciales `0` y `1` (`limit=100`, cubriendo los **200 nodos modificados más recientes sin huecos**) y actualiza en bloque (`updateMany`) su `updatedAt` para marcarlos como verificados.
+    2. Rota estrictamente por **`updatedAt ASC`** sobre transacciones de los últimos **12 meses** con `updatedAt < hace 24h`, verificando hasta **6 nodos no verificados por corrida** (máximo 2 en paralelo, timeout `15s`). Esto garantiza un barrido continuo del 100% del año activo (~36 nodos únicos/día) sin repetir nodos ni sobrecargar el CPU de Drupal.
+- **Purga Inmediata y Auditoría Preventiva Oct–Dic 2026**:
+  - Se purgó de forma atómica `drupal-137113` (*El parque eólico Tizimín II recibe financiamiento del Banco Sabadell y Bancomext*, confirmado HTTP 404) y se ejecutó un barrido preventivo de todos los nodos recientes (`drupal-136500+`) frente a Drupal.
+  - Se verificó en producción que `drupal-137076` (*Telecentro acuerda la compra de iPlan por USD 260 millones*) ya se encuentra sincronizado y visible en Ágora (`M&A`, `USD 260.0M`, `08/10/2026`).
+
+---
+
 ## [5.11.10] — 2026-11-27 🔐 Enlaces de Recuperación y Magic Link en Dominio Propio (`token_hash`) y Validación Real de Entrega
 
 ### ✉️ Corrección en Recuperación de Contraseña (`/forgot-password`) y Enlace Mágico (`/login`)

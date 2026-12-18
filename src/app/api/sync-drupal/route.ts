@@ -688,11 +688,11 @@ export async function POST(request: Request) {
 
     // ── 4. Reconciliation: check if Agora transactions were deleted in Drupal (HTTP 404) ──
     try {
-      // Build active Drupal ID set from Phase 1 + 2 sequential pages (up to 250 active Drupal nodes)
+      // Build active Drupal ID set from Phase 1 + sequential pages 0..2 (covering top 200-300 changed Drupal nodes with zero gap)
       // Sequential fetching avoids parallel PHP-FPM worker spikes on Drupal/Cloudways
       const activeDrupalIds = new Set<string>(processedIds)
       if (startOffset === 0) {
-        for (const p of [1, 2]) {
+        for (const p of [0, 1]) {
           try {
             const res = await fetch(`${DRUPAL_API_BASE}?page=${p}&limit=100&status=all`, {
               headers: { 'X-Agora-Token': DRUPAL_AGORA_TOKEN, 'Accept': 'application/json' }
@@ -707,37 +707,44 @@ export async function POST(request: Request) {
             // Ignore transient error on extra page
           }
         }
-      }
 
-      // Check top 200 newest transactions (filtered against activeDrupalIds) + rotating batch of 5 unverified
-      const [recentTxs, rotatingTxs] = await Promise.all([
-        prisma.transaction.findMany({
-          where: { id: { startsWith: 'drupal-13' } },
-          orderBy: { id: 'desc' },
-          take: 200,
-          select: { id: true }
-        }),
-        prisma.transaction.findMany({
-          where: { id: { startsWith: 'drupal-' } },
-          orderBy: { updatedAt: 'asc' },
-          take: 5,
-          select: { id: true }
-        })
-      ])
-
-      const candidateMap = new Map<string, { id: string }>()
-      for (const t of recentTxs) {
-        if (!activeDrupalIds.has(t.id)) {
-          candidateMap.set(t.id, t)
+        // Bulk-touch updatedAt for all active Drupal IDs we just confirmed alive in the API
+        // so the rotating 404 checker skips them and focuses strictly on unverified older nodes
+        const activeList = Array.from(activeDrupalIds)
+        if (activeList.length > 0) {
+          await prisma.transaction.updateMany({
+            where: { id: { in: activeList } },
+            data: { updatedAt: new Date() }
+          }).catch(() => {})
         }
       }
-      for (const t of rotatingTxs) {
-        if (!activeDrupalIds.has(t.id)) {
-          candidateMap.set(t.id, t)
-        }
-      }
-      // Cap HTTP HEAD checks at 4 per run (max 2 concurrent) to keep Drupal CPU impact near zero
-      const candidateTxs = Array.from(candidateMap.values()).slice(0, 4)
+
+      // Focus rotation on transactions from the last 12 months ordered by oldest verification (updatedAt ASC).
+      // Ordering by updatedAt ASC prevents re-checking the exact same top-N rows every run and guarantees
+      // continuous full coverage of the entire active year (~1,500-2,000 deals) with minimal Drupal CPU load.
+      const twelveMonthsAgo = new Date()
+      twelveMonthsAgo.setUTCMonth(twelveMonthsAgo.getUTCMonth() - 12)
+      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
+
+      const recentUnverifiedTxs = await prisma.transaction.findMany({
+        where: {
+          id: { startsWith: 'drupal-' },
+          updatedAt: { lt: oneDayAgo },
+          OR: [
+            { dateAnnounced: { gte: twelveMonthsAgo } },
+            { dateClosed: { gte: twelveMonthsAgo } },
+            { createdAt: { gte: twelveMonthsAgo } },
+          ]
+        },
+        orderBy: { updatedAt: 'asc' },
+        take: 15,
+        select: { id: true }
+      })
+
+      // Filter out any IDs confirmed alive in activeDrupalIds and cap at 6 HEAD checks per 4h run (max 2 concurrent)
+      const candidateTxs = recentUnverifiedTxs
+        .filter(t => !activeDrupalIds.has(t.id))
+        .slice(0, 6)
 
       for (let i = 0; i < candidateTxs.length; i += 2) {
         const batch = candidateTxs.slice(i, i + 2)
@@ -760,7 +767,7 @@ export async function POST(request: Request) {
                   console.log(`[Cron] Purged deleted Drupal node (404): ${tx.id}`)
                 }
               } else if (res.status === 200 || res.status === 301 || res.status === 403) {
-                // Touch updatedAt so rotating batch advances to other transactions on next run
+                // Touch updatedAt so this node rotates to the back of the 12-month verification queue
                 await prisma.transaction.update({
                   where: { id: tx.id },
                   data: { updatedAt: new Date() }
