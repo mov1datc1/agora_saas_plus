@@ -21,10 +21,14 @@ export interface IntelligenceReportRequest {
   firmBaseName: string
   selectedFirmIds: string[]
   jurisdiction: string
+  coCountryFilter?: string
+  industryFilter?: string
   periodPreset: ReportPeriodPreset
   dateStart?: string
   dateEnd?: string
   serviceFilter: ReportServiceFilter
+  rankSortBy?: 'deals' | 'value'
+  reportFormat?: 'full' | 'brief'
   includeAiInsights: boolean
   customClientLabel?: string
 }
@@ -35,6 +39,10 @@ export interface TimeSeriesPoint {
   firmValue: number
   marketDeals: number
   marketValue: number
+  primeDeals: number
+  primeValue: number
+  otherDeals: number
+  otherValue: number
   shareDealsPct: number
   shareValuePct: number
 }
@@ -68,6 +76,7 @@ export interface MultiYearRankRow {
   rankPrev2: number | null
   growthDealsPct: number | null
   growthValuePct: number | null
+  currentH1Value?: number
   isTargetFirm?: boolean
   firmDealsInItem?: number
   firmSharePct?: number
@@ -165,11 +174,15 @@ export interface IntelligenceReportData {
     selectedSedesLabels: string[]
     allSedesIncluded: boolean
     jurisdiction: string
+    coCountryFilter: string
+    industryFilter: string
     periodLabel: string
     periodPreset: ReportPeriodPreset
     dateStart: string
     dateEnd: string
     serviceFilter: ReportServiceFilter
+    rankSortBy: 'deals' | 'value'
+    reportFormat: 'full' | 'brief'
     customClientLabel: string
     yearsLabel: [number, number, number] // [Y, Y-1, Y-2] e.g. [2026, 2025, 2024]
   }
@@ -218,4 +231,5 @@ export interface IntelligenceReportData {
   frequentCounterparts: CounterpartFirmRow[]
   emblematicFirmDeals: EmblematicDealRow[]
   emblematicMarketDeals: EmblematicDealRow[]
+  emblematicFinancialDeals: EmblematicDealRow[]
 }

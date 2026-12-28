@@ -2,6 +2,19 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.14.0] — 2026-12-28 📊 Cobertura 100% Modelo BI GRSoluciones (Storytelling, Customizar, Prime vs. Otras 6M/4S/3A & Tarjetas Gancho Firmas)
+
+### ✨ 7 Mejoras Integrales en Ágora BI Studio (`Reportes Inteligentes 360°`) y Clasificación
+1. **Filtro Opcional por Industria y Corredor País Origen ↔ Destino (`GET /api/reports/firms` + `POST /api/reports/intelligence`)**: permite generar reportes 360° focalizados en una industria específica (ej. *Energía*, *Banca*, *Infraestructura*) o en un corredor transfronterizo exacto (`País A ↔ País B`).
+2. **Modo "Costumizar" y 2 Cadencias de Entrega (Semestral/Anual Completo vs. Mensual/Trimestral Rápido)**: selector de formato + checkboxes por sección para armar PDFs a la medida con numeración dinámica de páginas (`Página X de N`) y encabezados storytelling por capítulo.
+3. **Matriz KPI Completa (4 Pares de Columnas)**: incorpora las 2 columnas de `Entidades Financieras · Otras Firmas` (`finOtherDeals` y `finOtherValue`) tanto en PDF (Pág. 4) como en UI y Excel BI.
+4. **Evolución Temporal 6M · 4 Semestres · 3 Años — Firma vs. Mercado y Prime (Top 10) vs. Otras (Volumen y Monto)**: incluye tabla numérica de los 6 meses, gráfica trienal de montos Prime vs. Otras, toggles interactivos en UI y nueva pestaña `Evolución 6M 4S 3A` en Excel BI (ahora **10 hojas**).
+5. **Ordenamiento por Monto vs. Volumen + Filas `Totales` + Columna `1er Semestre` + Gráfica Horizontal de Empresas**: permite ordenar los rankings del reporte por **Monto Divulgado (USD)** o **Volumen (Ops)**, añade fila `Totales Top 10` a todas las tablas, columna `1er Semestre` en Industrias y gráfica horizontal de Top Empresas en Pág. 7.
+6. **Top 3 Casos Emblemáticos por los 3 Pilares**: agrega bloque dedicado de **Casos Emblemáticos con Entidades Financieras** junto a Firma y Mercado/Industrias (PDF, UI y Excel).
+7. **Tarjetas "Gancho" para Firmas (Admin-Only en `/dashboard/metrics/firms`)**: nuevo estudio `FirmCardStudioModal` + `firmCardGenerator.ts` para descargar en 1 clic tarjetas LinkedIn PNG Retina HD (`2400×3000 px`) de **Top 10 Firmas Prime** y **Firmas Emergentes (#11–#20)** + plantillas HTML de email prospección.
+
+---
+
 ## [5.13.1] — 2026-12-28 🔒 Bloqueo Estricto Admin-Only para Dealmakers y Endpoints de Reportes 360°
 
 ### 🛡️ Control de Acceso RBAC (Exclusivo `ADMIN` / `SUPERADMIN`)

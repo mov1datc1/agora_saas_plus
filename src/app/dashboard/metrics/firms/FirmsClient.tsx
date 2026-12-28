@@ -20,7 +20,8 @@ import {
   Loader2, 
   Download, 
   Lock, 
-  ExternalLink 
+  ExternalLink,
+  Sparkles
 } from 'lucide-react'
 import { checkTrialRestrictions, checkCanDownload } from '../../actions'
 import PaywallModal from '@/components/ui/PaywallModal'
@@ -28,6 +29,7 @@ import EntityDetailModal from '@/components/ui/EntityDetailModal'
 import SearchableSelect from '@/components/ui/SearchableSelect'
 import ProDateRangePicker from '@/components/ui/ProDateRangePicker'
 import { exportToExcel, exportToExcelMultiSheet, cleanExcerpt } from '@/lib/exportUtils'
+import FirmCardStudioModal from './FirmCardStudioModal'
 import useSWR from 'swr'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
@@ -69,8 +71,9 @@ function useDebounce<T>(value: T, delay: number): T {
   return dv
 }
 
-export default function FirmsClient() {
+export default function FirmsClient({ isAdmin = false }: { isAdmin?: boolean }) {
   const [isRankingModalOpen, setIsRankingModalOpen] = useState(false)
+  const [isCardStudioOpen, setIsCardStudioOpen] = useState(false)
   const [filterType, setFilterType] = useState<string>('Todas')
   const [searchQuery, setSearchQuery] = useState('')
   const debouncedSearch = useDebounce(searchQuery, 400)
@@ -323,7 +326,17 @@ export default function FirmsClient() {
           </p>
         </div>
         
-        <div className="flex items-center gap-3 w-full lg:w-auto">
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+          {isAdmin && tableData.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsCardStudioOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand hover:bg-brand-hover text-white px-3.5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4" />
+              Tarjetas Gancho (LinkedIn / Email)
+            </button>
+          )}
           {/* Filtro de Fecha PRO */}
           <ProDateRangePicker 
             value={dateRange}
@@ -331,6 +344,18 @@ export default function FirmsClient() {
           />
         </div>
       </div>
+
+      {isAdmin && (
+        <FirmCardStudioModal
+          isOpen={isCardStudioOpen}
+          onClose={() => setIsCardStudioOpen(false)}
+          country={selectedCountry === 'Todos' ? 'Toda Latinoamérica' : selectedCountry}
+          areaLabel={filterType === 'Todas' ? '3 Áreas Transaccionales (M&A · Fin · Emi)' : `Área: ${filterType}`}
+          periodLabel={dateRange.start || dateRange.end ? `${dateRange.start || 'Inicio'} a ${dateRange.end || 'Hoy'}` : 'Histórico Ágora'}
+          firms={tableData}
+          totalDealsInCountry={totalDeals}
+        />
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

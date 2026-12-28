@@ -61,18 +61,31 @@ export async function GET() {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const firms = await prisma.firm.findMany({
-      select: {
-        id: true,
-        name: true,
-        country: true,
-        _count: {
-          select: {
-            transactions: true
+    const [firms, rawIndustries] = await Promise.all([
+      prisma.firm.findMany({
+        select: {
+          id: true,
+          name: true,
+          country: true,
+          _count: {
+            select: {
+              transactions: true
+            }
           }
         }
-      }
-    })
+      }),
+      prisma.industry.findMany({
+        select: {
+          name: true,
+          _count: {
+            select: {
+              transactions: true,
+              transactionLinks: true,
+            }
+          }
+        }
+      })
+    ])
 
     const groupsMap = new Map<string, {
       baseName: string
@@ -140,9 +153,19 @@ export async function GET() {
     }
     const remaining = Array.from(availableCountries).sort((a, b) => a.localeCompare(b))
 
+    const industries = [
+      'Todas',
+      ...rawIndustries
+        .map(i => ({ name: i.name.trim(), cnt: Math.max(i._count.transactionLinks || 0, i._count.transactions || 0) }))
+        .filter(i => i.cnt > 0 && i.name)
+        .sort((a, b) => b.cnt - a.cnt)
+        .map(i => i.name)
+    ]
+
     return NextResponse.json({
       firmGroups,
       jurisdictions: [...jurisdictions, ...remaining],
+      industries,
       totalFirmsCount: firmGroups.length
     })
   } catch (error: any) {

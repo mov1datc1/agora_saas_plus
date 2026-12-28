@@ -45,6 +45,9 @@ import type {
 import {
   printExecutiveReportPdf,
   exportIntelligenceReportToExcel,
+  DEFAULT_FULL_SECTIONS,
+  DEFAULT_BRIEF_SECTIONS,
+  type ReportSectionsConfig,
 } from '@/lib/reportPdfGenerator'
 
 function fmtUsd(val: number | null | undefined): string {
@@ -74,6 +77,7 @@ const SERVICE_OPTIONS: ReportServiceFilter[] = ['Todas', 'M&A', 'Financiamientos
 export default function IntelligenceReportStudio() {
   const [firmGroups, setFirmGroups] = useState<FirmGroupOption[]>([])
   const [jurisdictions, setJurisdictions] = useState<string[]>([])
+  const [industries, setIndustries] = useState<string[]>(['Todas'])
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true)
 
   // Form state
@@ -82,10 +86,15 @@ export default function IntelligenceReportStudio() {
   const [selectedFirm, setSelectedFirm] = useState<FirmGroupOption | null>(null)
   const [selectedSedeIds, setSelectedSedeIds] = useState<string[]>([]) // empty = all sedes
   const [jurisdiction, setJurisdiction] = useState('México')
+  const [coCountryFilter, setCoCountryFilter] = useState('Todos')
+  const [industryFilter, setIndustryFilter] = useState('Todas')
   const [periodPreset, setPeriodPreset] = useState<ReportPeriodPreset>('ytd')
   const [customStart, setCustomStart] = useState('2026-01-01')
   const [customEnd, setCustomEnd] = useState(() => new Date().toISOString().slice(0, 10))
   const [serviceFilter, setServiceFilter] = useState<ReportServiceFilter>('Todas')
+  const [rankSortBy, setRankSortBy] = useState<'deals' | 'value'>('deals')
+  const [reportFormat, setReportFormat] = useState<'full' | 'brief'>('full')
+  const [pdfSections, setPdfSections] = useState<ReportSectionsConfig>(DEFAULT_FULL_SECTIONS)
   const [includeAiInsights, setIncludeAiInsights] = useState(true)
   const [customClientLabel, setCustomClientLabel] = useState('')
 
@@ -94,6 +103,8 @@ export default function IntelligenceReportStudio() {
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<IntelligenceReportData | null>(null)
   const [activeChartHorizon, setActiveChartHorizon] = useState<'6m' | '4s' | '3y'>('6m')
+  const [chartComparison, setChartComparison] = useState<'firmVsMarket' | 'primeVsOther'>('firmVsMarket')
+  const [chartMetric, setChartMetric] = useState<'deals' | 'value'>('deals')
   const [activeEntityTab, setActiveEntityTab] = useState<'banks' | 'companies'>('banks')
 
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -119,6 +130,9 @@ export default function IntelligenceReportStudio() {
         const groups: FirmGroupOption[] = data.firmGroups || []
         setFirmGroups(groups)
         setJurisdictions(data.jurisdictions || ['Toda Latinoamérica', 'México', 'Brasil', 'Chile', 'Colombia', 'Perú', 'Argentina'])
+        if (Array.isArray(data.industries) && data.industries.length > 0) {
+          setIndustries(data.industries)
+        }
 
         // Pre-select a flagship multi-office firm (e.g. Cuatrecasas or DLA Piper or top multi-sede firm)
         const preferred =
@@ -209,6 +223,13 @@ export default function IntelligenceReportStudio() {
     }
   }, [selectedFirm, selectedSedeIds, jurisdiction, jurisdictions])
 
+  const handleFormatChange = (fmt: 'full' | 'brief') => {
+    setReportFormat(fmt)
+    setPdfSections(fmt === 'brief' ? DEFAULT_BRIEF_SECTIONS : DEFAULT_FULL_SECTIONS)
+  }
+
+  const activePdfPageCount = 2 + Object.values(pdfSections).filter(Boolean).length
+
   const handleGenerateReport = async () => {
     if (!selectedFirm) return
     setIsGenerating(true)
@@ -221,10 +242,14 @@ export default function IntelligenceReportStudio() {
           firmBaseName: selectedFirm.baseName,
           selectedFirmIds: selectedSedeIds,
           jurisdiction,
+          coCountryFilter,
+          industryFilter,
           periodPreset,
           dateStart: periodPreset === 'custom' ? customStart : undefined,
           dateEnd: periodPreset === 'custom' ? customEnd : undefined,
           serviceFilter,
+          rankSortBy,
+          reportFormat,
           includeAiInsights,
           customClientLabel,
         }),
@@ -241,9 +266,18 @@ export default function IntelligenceReportStudio() {
 
   const activeTimeSeries = useMemo(() => {
     if (!report) return []
-    if (activeChartHorizon === '6m') return report.timeSeries.monthly6m
-    if (activeChartHorizon === '4s') return report.timeSeries.semesters4
-    return report.timeSeries.years3
+    const raw = activeChartHorizon === '6m'
+      ? report.timeSeries.monthly6m
+      : activeChartHorizon === '4s'
+        ? report.timeSeries.semesters4
+        : report.timeSeries.years3
+    return raw.map(p => ({
+      ...p,
+      firmValM: Number((p.firmValue / 1e6).toFixed(1)),
+      marketValM: Number((p.marketValue / 1e6).toFixed(1)),
+      primeValM: Number((p.primeValue / 1e6).toFixed(1)),
+      otherValM: Number((p.otherValue / 1e6).toFixed(1)),
+    }))
   }, [report, activeChartHorizon])
 
   const top5ChartData = useMemo(() => {
@@ -314,6 +348,19 @@ export default function IntelligenceReportStudio() {
                 </td>
               </tr>
             ))}
+            {rows.length > 0 && (
+              <tr className="bg-muted/50 font-extrabold border-t-2 border-border text-foreground">
+                <td className="py-2.5 px-3">—</td>
+                <td className="py-2.5 px-3">Totales Top {rows.length}</td>
+                <td className="py-2.5 px-3 text-right">{rows.reduce((s, r) => s + r.dealsCurrent, 0)}</td>
+                <td className="py-2.5 px-3 text-right">{fmtUsd(rows.reduce((s, r) => s + r.valueCurrent, 0))}</td>
+                <td className="py-2.5 px-3 text-right text-muted-foreground">{fmtUsd(rows.reduce((s, r) => s + r.valuePrev1, 0))}</td>
+                <td className="py-2.5 px-3 text-right text-muted-foreground">—</td>
+                <td className="py-2.5 px-3 text-right text-muted-foreground">{fmtUsd(rows.reduce((s, r) => s + r.valuePrev2, 0))}</td>
+                <td className="py-2.5 px-3 text-right text-muted-foreground">—</td>
+                <td className="py-2.5 px-3 text-right text-muted-foreground">—</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -341,18 +388,18 @@ export default function IntelligenceReportStudio() {
             {report && (
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 <button
-                  onClick={() => printExecutiveReportPdf(report)}
+                  onClick={() => printExecutiveReportPdf(report, pdfSections)}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#E05C50] hover:bg-[#c94b40] text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-[#E05C50]/25 transition-all cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Descargar PDF Ejecutivo (8 págs)
+                  Descargar PDF Ejecutivo ({activePdfPageCount} págs)
                 </button>
                 <button
                   onClick={() => exportIntelligenceReportToExcel(report)}
                   className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white px-3.5 py-2.5 text-sm font-semibold transition-all cursor-pointer"
                 >
                   <FileSpreadsheet className="w-4 h-4" />
-                  Excel BI (9 hojas)
+                  Excel BI (10 hojas)
                 </button>
               </div>
             )}
@@ -556,6 +603,119 @@ export default function IntelligenceReportStudio() {
                 </div>
               )}
 
+              {/* Row 1.5: Customización BI (Industria, Corredor Co-Jurisdicción, Orden y Cadencia — GRSoluciones) */}
+              <div className="rounded-xl bg-muted/25 border border-border/80 p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                      Industria (Opcional)
+                    </label>
+                    <select
+                      value={industryFilter}
+                      onChange={(e) => setIndustryFilter(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/40"
+                    >
+                      {industries.map(ind => (
+                        <option key={ind} value={ind}>{ind === 'Todas' ? 'Todas las Industrias' : ind}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                      Corredor / País Origen (Opcional)
+                    </label>
+                    <select
+                      value={coCountryFilter}
+                      onChange={(e) => setCoCountryFilter(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/40"
+                    >
+                      <option value="Todos">Todos los corredores</option>
+                      {jurisdictions.filter(j => j !== 'Toda Latinoamérica' && j !== jurisdiction).map(j => (
+                        <option key={j} value={j}>{j} ↔ {jurisdiction}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                      Ordenar Rankings por
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setRankSortBy('deals')}
+                        className={`py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          rankSortBy === 'deals' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
+                        }`}
+                      >
+                        Volumen (Ops)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRankSortBy('value')}
+                        className={`py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          rankSortBy === 'value' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
+                        }`}
+                      >
+                        Monto (USD)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                      Formato de Entrega (Cadencia)
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleFormatChange('full')}
+                        className={`py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          reportFormat === 'full' ? 'bg-[#0F172A] text-white shadow-sm' : 'text-muted-foreground'
+                        }`}
+                      >
+                        Semestral / Anual
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleFormatChange('brief')}
+                        className={`py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                          reportFormat === 'brief' ? 'bg-[#0F172A] text-white shadow-sm' : 'text-muted-foreground'
+                        }`}
+                      >
+                        Mensual / Trim.
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Customizar Secciones del PDF */}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-border/60 text-xs">
+                  <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider">
+                    Customizar Secciones PDF ({activePdfPageCount} págs):
+                  </span>
+                  {([
+                    { key: 'evolution', label: 'Evolución 6M/4S/3A' },
+                    { key: 'primeMatrix', label: 'Matriz Prime & Top 10' },
+                    { key: 'serviceAndSedes', label: 'Mix Área, Sedes & Emergentes' },
+                    { key: 'industries', label: 'Industrias & White-Space' },
+                    { key: 'entities', label: 'Bancos & Empresas' },
+                    { key: 'talentAndDeals', label: 'Socios & Casos Emblemáticos' },
+                  ] as const).map(sec => (
+                    <label key={sec.key} className="inline-flex items-center gap-1.5 cursor-pointer select-none text-foreground/85 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={pdfSections[sec.key]}
+                        onChange={(e) => setPdfSections(prev => ({ ...prev, [sec.key]: e.target.checked }))}
+                        className="rounded border-border text-brand focus:ring-brand"
+                      />
+                      {sec.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               {/* Row 2: Period Presets + Custom label + AI toggle + Generate CTA */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
                 <div className="lg:col-span-6">
@@ -717,11 +877,11 @@ export default function IntelligenceReportStudio() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => printExecutiveReportPdf(report)}
+                  onClick={() => printExecutiveReportPdf(report, pdfSections)}
                   className="inline-flex items-center gap-2 rounded-xl bg-white text-[#0B1220] hover:bg-slate-100 px-4 py-2 text-xs font-bold shadow-sm transition-all cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#E05C50]" />
-                  Exportar PDF Ejecutivo
+                  Exportar PDF ({activePdfPageCount} págs)
                 </button>
               </div>
             </div>
@@ -858,37 +1018,55 @@ export default function IntelligenceReportStudio() {
             </div>
           </div>
 
-          {/* 3. Multi-Horizon Evolution (6M / 4 Semesters / 3 Years) */}
+          {/* 3. Multi-Horizon Evolution (6M / 4 Semesters / 3 Years — Firma vs Mercado & Prime vs Otras) */}
           <div className="rounded-2xl bg-surface border border-border shadow-sm p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-5">
               <div>
                 <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                   <TrendingUp className="w-5 h-5 text-brand" />
-                  Evolución Multi-Horizonte (Mercado vs. {report.meta.firmBaseName})
+                  Evolución Multi-Horizonte ({chartComparison === 'firmVsMarket' ? `Mercado vs. ${report.meta.firmBaseName}` : 'Firmas Prime Top 10 vs. Otras Firmas'})
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Alterna entre Mes a Mes (6M), Últimos 4 Semestres y Evolución Trienal (3 años).
+                  Alterna entre 6 Meses, 4 Semestres y 3 Años — en Cantidad de Operaciones o Monto Divulgado (USD Millones).
                 </p>
               </div>
-              <div className="inline-flex rounded-xl bg-muted p-1">
-                {([
-                  { id: '6m', label: '6 Meses' },
-                  { id: '4s', label: '4 Semestres' },
-                  { id: '3y', label: '3 Años' },
-                ] as const).map(tab => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveChartHorizon(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      activeChartHorizon === tab.id
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {tab.label}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-muted p-1">
+                  <button type="button" onClick={() => setChartComparison('firmVsMarket')} className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${chartComparison === 'firmVsMarket' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
+                    Firma vs. Mercado
                   </button>
-                ))}
+                  <button type="button" onClick={() => setChartComparison('primeVsOther')} className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${chartComparison === 'primeVsOther' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
+                    Prime vs. Otras
+                  </button>
+                </div>
+                <div className="inline-flex rounded-xl bg-muted p-1">
+                  <button type="button" onClick={() => setChartMetric('deals')} className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${chartMetric === 'deals' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
+                    Ops
+                  </button>
+                  <button type="button" onClick={() => setChartMetric('value')} className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${chartMetric === 'value' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
+                    Monto (USD M)
+                  </button>
+                </div>
+                <div className="inline-flex rounded-xl bg-muted p-1">
+                  {([
+                    { id: '6m', label: '6 Meses' },
+                    { id: '4s', label: '4 Semestres' },
+                    { id: '3y', label: '3 Años' },
+                  ] as const).map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveChartHorizon(tab.id)}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        activeChartHorizon === tab.id
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -897,11 +1075,20 @@ export default function IntelligenceReportStudio() {
                 <BarChart data={activeTimeSeries} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip />
+                  <YAxis tick={{ fontSize: 12 }} tickFormatter={chartMetric === 'value' ? (v) => `$${v}M` : undefined} />
+                  <Tooltip formatter={chartMetric === 'value' ? (v: any) => `$${Number(v).toLocaleString()}M USD` : undefined} />
                   <Legend />
-                  <Bar dataKey="marketDeals" name="Operaciones Mercado" fill="#94A3B8" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="firmDeals" name={`Operaciones ${report.meta.firmBaseName}`} fill="#E05C50" radius={[6, 6, 0, 0]} />
+                  {chartComparison === 'firmVsMarket' ? (
+                    <>
+                      <Bar dataKey={chartMetric === 'deals' ? 'marketDeals' : 'marketValM'} name={chartMetric === 'deals' ? 'Operaciones Mercado' : 'Monto Mercado (USD M)'} fill="#94A3B8" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey={chartMetric === 'deals' ? 'firmDeals' : 'firmValM'} name={chartMetric === 'deals' ? `Operaciones ${report.meta.firmBaseName}` : `Monto ${report.meta.firmBaseName} (USD M)`} fill="#E05C50" radius={[6, 6, 0, 0]} />
+                    </>
+                  ) : (
+                    <>
+                      <Bar dataKey={chartMetric === 'deals' ? 'primeDeals' : 'primeValM'} name={chartMetric === 'deals' ? 'Firmas Prime Top 10 (Ops)' : 'Firmas Prime Top 10 (USD M)'} fill="#1E3A5F" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey={chartMetric === 'deals' ? 'otherDeals' : 'otherValM'} name={chartMetric === 'deals' ? 'Otras Firmas (Ops)' : 'Otras Firmas (USD M)'} fill="#94A3B8" radius={[6, 6, 0, 0]} />
+                    </>
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -930,6 +1117,8 @@ export default function IntelligenceReportStudio() {
                     <th className="py-2.5 px-3 text-right">Otras Monto</th>
                     <th className="py-2.5 px-3 text-right">Ent. Fin. Prime Ops</th>
                     <th className="py-2.5 px-3 text-right">Ent. Fin. Prime Monto</th>
+                    <th className="py-2.5 px-3 text-right">Ent. Fin. Otras Ops</th>
+                    <th className="py-2.5 px-3 text-right">Ent. Fin. Otras Monto</th>
                     <th className="py-2.5 px-3 text-right rounded-tr-lg">Conc. Prime</th>
                   </tr>
                 </thead>
@@ -943,6 +1132,8 @@ export default function IntelligenceReportStudio() {
                       <td className="py-2.5 px-3 text-right">{fmtUsd(row.otherValue)}</td>
                       <td className="py-2.5 px-3 text-right">{row.finPrimeDeals}</td>
                       <td className="py-2.5 px-3 text-right">{fmtUsd(row.finPrimeValue)}</td>
+                      <td className="py-2.5 px-3 text-right text-muted-foreground">{row.finOtherDeals}</td>
+                      <td className="py-2.5 px-3 text-right text-muted-foreground">{fmtUsd(row.finOtherValue)}</td>
                       <td className="py-2.5 px-3 text-right font-bold text-brand">{row.primeConcentrationPct}%</td>
                     </tr>
                   ))}
@@ -1101,6 +1292,7 @@ export default function IntelligenceReportStudio() {
                     <th className="py-2.5 px-3 text-left">Industria</th>
                     <th className="py-2.5 px-3 text-right">Ops Mkt</th>
                     <th className="py-2.5 px-3 text-right">Monto {report.meta.yearsLabel[0]}</th>
+                    <th className="py-2.5 px-3 text-right">1er Sem. {report.meta.yearsLabel[0]}</th>
                     <th className="py-2.5 px-3 text-right">Monto {report.meta.yearsLabel[1]}</th>
                     <th className="py-2.5 px-3 text-right">Ops Firma</th>
                     <th className="py-2.5 px-3 text-right">Cuota Firma</th>
@@ -1114,6 +1306,7 @@ export default function IntelligenceReportStudio() {
                       <td className="py-2.5 px-3 font-semibold">{ind.name}</td>
                       <td className="py-2.5 px-3 text-right">{ind.dealsCurrent}</td>
                       <td className="py-2.5 px-3 text-right font-semibold">{fmtUsd(ind.valueCurrent)}</td>
+                      <td className="py-2.5 px-3 text-right text-muted-foreground">{fmtUsd(ind.currentH1Value)}</td>
                       <td className="py-2.5 px-3 text-right text-muted-foreground">{fmtUsd(ind.valuePrev1)}</td>
                       <td className="py-2.5 px-3 text-right font-bold">{ind.firmDealsInItem || 0}</td>
                       <td className="py-2.5 px-3 text-right font-bold">{ind.firmSharePct || 0}%</td>
@@ -1287,63 +1480,97 @@ export default function IntelligenceReportStudio() {
             </div>
           </div>
 
-          {/* Emblematic Deals Showcase */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="rounded-2xl bg-surface border border-border shadow-sm p-6">
-              <h3 className="text-base font-bold text-foreground mb-4">
-                Top 5 Casos Emblemáticos de {report.meta.firmBaseName}
+          {/* Emblematic Deals Showcase (3 Pillars: Firm · Market/Industries · Financial Entities) */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="rounded-2xl bg-surface border border-border shadow-sm p-5">
+              <h3 className="text-sm font-bold text-foreground mb-3.5">
+                1. Casos Emblemáticos de {report.meta.firmBaseName}
               </h3>
               <div className="space-y-3">
-                {report.emblematicFirmDeals.map(d => (
-                  <div key={d.id} className="rounded-xl border border-border border-l-4 border-l-brand p-3.5 bg-background/50">
+                {report.emblematicFirmDeals.slice(0, 3).map(d => (
+                  <div key={d.id} className="rounded-xl border border-border border-l-4 border-l-brand p-3 bg-background/50">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-sm text-foreground">{d.title}</div>
-                      <span className="shrink-0 rounded-lg bg-brand/10 text-brand px-2 py-0.5 text-xs font-bold">
+                      <div className="font-bold text-xs text-foreground">{d.title}</div>
+                      <span className="shrink-0 rounded-lg bg-brand/10 text-brand px-2 py-0.5 text-[11px] font-bold">
                         {d.valueString}
                       </span>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {d.date} · {d.type} · {d.country} · {d.industries}
+                    <div className="text-[11px] text-muted-foreground mt-1">
+                      {d.date} · {d.type} · {d.industries}
                     </div>
                     {d.excerpt && (
-                      <p className="text-xs text-foreground/80 mt-2 line-clamp-2">{d.excerpt}</p>
+                      <p className="text-[11px] text-foreground/80 mt-1.5 line-clamp-2">{d.excerpt}</p>
                     )}
                   </div>
                 ))}
                 {report.emblematicFirmDeals.length === 0 && (
-                  <p className="text-sm text-muted-foreground">Sin operaciones de la firma en este periodo.</p>
+                  <p className="text-xs text-muted-foreground">Sin operaciones de la firma en este periodo.</p>
                 )}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-surface border border-border shadow-sm p-6">
-              <h3 className="text-base font-bold text-foreground mb-4">
-                Top 5 Mega-Deals del Mercado ({report.meta.jurisdiction})
+            <div className="rounded-2xl bg-surface border border-border shadow-sm p-5">
+              <h3 className="text-sm font-bold text-foreground mb-3.5">
+                2. Mega-Deals del Mercado / Industrias ({report.meta.jurisdiction})
               </h3>
               <div className="space-y-3">
-                {report.emblematicMarketDeals.map(d => (
-                  <div key={d.id} className="rounded-xl border border-border border-l-4 border-l-[#1E3A5F] p-3.5 bg-background/50">
+                {report.emblematicMarketDeals.slice(0, 3).map(d => (
+                  <div key={d.id} className="rounded-xl border border-border border-l-4 border-l-[#1E3A5F] p-3 bg-background/50">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-sm text-foreground">
+                      <div className="font-bold text-xs text-foreground">
                         {d.title}
                         {d.isFirmDeal && (
-                          <span className="ml-2 inline-flex items-center rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold text-white">
-                            ASESORADA POR LA FIRMA
+                          <span className="ml-1.5 inline-flex items-center rounded-full bg-brand px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            FIRMA
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0 rounded-lg bg-slate-200 dark:bg-slate-800 text-foreground px-2 py-0.5 text-xs font-bold">
+                      <span className="shrink-0 rounded-lg bg-slate-200 dark:bg-slate-800 text-foreground px-2 py-0.5 text-[11px] font-bold">
                         {d.valueString}
                       </span>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-1">
-                      {d.date} · {d.type} · {d.country} · {d.industries}
+                    <div className="text-[11px] text-muted-foreground mt-1">
+                      {d.date} · {d.type} · {d.industries}
                     </div>
-                    <div className="text-[11px] text-muted-foreground mt-1 truncate">
+                    <div className="text-[10px] text-muted-foreground mt-1 truncate">
                       Firmas: {d.firms}
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-surface border border-border shadow-sm p-5">
+              <h3 className="text-sm font-bold text-foreground mb-3.5">
+                3. Casos Emblemáticos con Entidades Financieras
+              </h3>
+              <div className="space-y-3">
+                {(report.emblematicFinancialDeals || []).slice(0, 3).map(d => (
+                  <div key={d.id} className="rounded-xl border border-border border-l-4 border-l-amber-500 p-3 bg-background/50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-bold text-xs text-foreground">
+                        {d.title}
+                        {d.isFirmDeal && (
+                          <span className="ml-1.5 inline-flex items-center rounded-full bg-brand px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            FIRMA
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-amber-500/15 text-amber-800 px-2 py-0.5 text-[11px] font-bold">
+                        {d.valueString}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-1">
+                      {d.date} · {d.type} · {d.industries}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-1 truncate">
+                      Entidades/Partes: {d.companies}
+                    </div>
+                  </div>
+                ))}
+                {(!report.emblematicFinancialDeals || report.emblematicFinancialDeals.length === 0) && (
+                  <p className="text-xs text-muted-foreground">Sin operaciones emblemáticas con entidades financieras en este filtro.</p>
+                )}
               </div>
             </div>
           </div>

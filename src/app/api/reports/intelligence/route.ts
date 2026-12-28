@@ -216,13 +216,19 @@ export async function POST(req: Request) {
       firmBaseName,
       selectedFirmIds = [],
       jurisdiction = 'México',
+      coCountryFilter = 'Todos',
+      industryFilter = 'Todas',
       periodPreset = 'ytd',
       dateStart: customStart,
       dateEnd: customEnd,
       serviceFilter = 'Todas',
+      rankSortBy = 'deals',
+      reportFormat = 'full',
       includeAiInsights = true,
       customClientLabel = '',
     } = body
+    const hasCoCountry = Boolean(coCountryFilter && coCountryFilter !== 'Todos' && coCountryFilter !== 'Toda Latinoamérica' && coCountryFilter.toLowerCase() !== jurisdiction.toLowerCase())
+    const hasIndustryFilter = Boolean(industryFilter && industryFilter !== 'Todas')
 
     if (!firmBaseName || !firmBaseName.trim()) {
       return NextResponse.json({ error: 'Debes seleccionar una firma legal.' }, { status: 400 })
@@ -293,7 +299,7 @@ export async function POST(req: Request) {
     } as const
 
     // 3. Execute parallel Prisma queries: market transactions + target firm transactions + historical date range
-    const [marketRawTxs, firmRawTxs, historicalFirmTxDates] = await Promise.all([
+    const [marketRawTxsAll, firmRawTxsAll, historicalFirmTxDates] = await Promise.all([
       prisma.transaction.findMany({
         where: {
           type: typeFilter,
@@ -318,6 +324,23 @@ export async function POST(req: Request) {
         select: { dateClosed: true, dateAnnounced: true }
       })
     ])
+
+    const matchesExtraFilters = (tx: any) => {
+      if (hasCoCountry) {
+        if (!(tx.country || '').toLowerCase().includes(coCountryFilter.toLowerCase())) return false
+      }
+      if (hasIndustryFilter) {
+        const inds = [
+          ...(tx.industries?.map((ti: any) => ti.industry?.name).filter(Boolean) || []),
+          ...(tx.industry?.name ? [tx.industry.name] : []),
+        ] as string[]
+        if (!inds.some(n => n.toLowerCase() === industryFilter.toLowerCase())) return false
+      }
+      return true
+    }
+
+    const marketRawTxs = (hasCoCountry || hasIndustryFilter) ? marketRawTxsAll.filter(matchesExtraFilters) : marketRawTxsAll
+    const firmRawTxs = (hasCoCountry || hasIndustryFilter) ? firmRawTxsAll.filter(matchesExtraFilters) : firmRawTxsAll
 
     const totalHistoricalFirmDeals = historicalFirmTxDates.length
     let historicalStartYear: number | null = null
@@ -487,12 +510,16 @@ export async function POST(req: Request) {
 
     const rankPeriodDeals = computeRankMap(a => ({ deals: a.periodIds.size, val: a.periodVal }), 'deals')
     const rankPeriodValue = computeRankMap(a => ({ deals: a.periodIds.size, val: a.periodVal }), 'value')
-    const rankY1 = computeRankMap(a => ({ deals: a.byYear[years[1]].ids.size, val: a.byYear[years[1]].val }), 'deals')
-    const rankY2 = computeRankMap(a => ({ deals: a.byYear[years[2]].ids.size, val: a.byYear[years[2]].val }), 'deals')
+    const rankY1 = computeRankMap(a => ({ deals: a.byYear[years[1]].ids.size, val: a.byYear[years[1]].val }), rankSortBy)
+    const rankY2 = computeRankMap(a => ({ deals: a.byYear[years[2]].ids.size, val: a.byYear[years[2]].val }), rankSortBy)
 
     const rankedFirmsAll: MultiYearRankRow[] = allFirmAggs
       .filter(a => a.periodIds.size > 0)
       .sort((a, b) => {
+        if (rankSortBy === 'value') {
+          if (b.periodVal !== a.periodVal) return b.periodVal - a.periodVal
+          return b.periodIds.size - a.periodIds.size
+        }
         if (b.periodIds.size !== a.periodIds.size) return b.periodIds.size - a.periodIds.size
         return b.periodVal - a.periodVal
       })
@@ -526,10 +553,14 @@ export async function POST(req: Request) {
     const targetFirmInAll = rankedFirmsAll.find(f => f.isTargetFirm) || null
     const targetFirmRowIfOutsideTop10 = targetFirmInAll && targetFirmInAll.rankCurrent > 10 ? targetFirmInAll : null
 
-    // Emerging firms (#11..#30 sorted by YoY growth and deal volume — Slide 14 of PPTX)
+    // Emerging firms (#11..#35 sorted by selected ranking metric & growth — Slide 14 of PPTX)
     const emergingFirms = rankedFirmsAll
       .slice(10, 35)
       .sort((a, b) => {
+        if (rankSortBy === 'value') {
+          if (b.valueCurrent !== a.valueCurrent) return b.valueCurrent - a.valueCurrent
+          return b.dealsCurrent - a.dealsCurrent
+        }
         if (b.dealsCurrent !== a.dealsCurrent) return b.dealsCurrent - a.dealsCurrent
         return (b.growthDealsPct ?? -999) - (a.growthDealsPct ?? -999)
       })
@@ -564,7 +595,43 @@ export async function POST(req: Request) {
     const yoyDealsDeltaPct = calcGrowthPct(targetAgg.byYear[years[0]].ids.size, targetAgg.byYear[years[1]].ids.size)
     const yoyValueDeltaPct = calcGrowthPct(targetAgg.byYear[years[0]].val, targetAgg.byYear[years[1]].val)
 
-    // 6. Multi-horizon Time Series (Slide 3: 6 months monthly, 4 semesters, 3 years)
+    // 6. Multi-horizon Time Series (Slide 3 & Doc Pág. 5: 6M, 4 Semesters, 3 Years — Firma vs Mercado AND Prime Top 10 vs Otras)
+    const txHasPrime = (tx: any): boolean => {
+      for (const a of tx.advisors || []) {
+        if (!a.firm?.name) continue
+        const key = targetFirmIdSet.has(a.firm.id)
+          ? targetDisplayKey
+          : (!allSedesIncluded && splitFirmName(a.firm.name).base.toLowerCase() === firmBaseName.trim().toLowerCase()
+            ? `${splitFirmName(a.firm.name).base} (Otras sedes)`
+            : splitFirmName(a.firm.name).base)
+        if (primeFirmNames.has(key)) return true
+      }
+      return false
+    }
+
+    const buildSeriesPoint = (label: string, mTxs: any[], fTxs: any[]): TimeSeriesPoint => {
+      const fVal = fTxs.reduce((s, t) => s + getVal(t), 0)
+      const mVal = mTxs.reduce((s, t) => s + getVal(t), 0)
+      let primeDeals = 0, primeValue = 0, otherDeals = 0, otherValue = 0
+      for (const tx of mTxs) {
+        const v = getVal(tx)
+        if (txHasPrime(tx)) { primeDeals++; primeValue += v } else { otherDeals++; otherValue += v }
+      }
+      return {
+        label,
+        firmDeals: fTxs.length,
+        firmValue: fVal,
+        marketDeals: mTxs.length,
+        marketValue: mVal,
+        primeDeals,
+        primeValue,
+        otherDeals,
+        otherValue,
+        shareDealsPct: mTxs.length > 0 ? Number(((fTxs.length / mTxs.length) * 100).toFixed(1)) : 0,
+        shareValuePct: mVal > 0 ? Number(((fVal / mVal) * 100).toFixed(1)) : 0,
+      }
+    }
+
     const monthly6m: TimeSeriesPoint[] = []
     for (let i = 5; i >= 0; i--) {
       const mStart = new Date(Date.UTC(periodEnd.getUTCFullYear(), periodEnd.getUTCMonth() - i, 1))
@@ -577,17 +644,7 @@ export async function POST(req: Request) {
         const countryOk = isLatamWide || (tx.country || '').toLowerCase().includes(jurisdiction.toLowerCase())
         return d && d >= mStart && d <= mEnd && countryOk
       })
-      const fVal = mFirm.reduce((s, t) => s + getVal(t), 0)
-      const mVal = mMarket.reduce((s, t) => s + getVal(t), 0)
-      monthly6m.push({
-        label: mLabel,
-        firmDeals: mFirm.length,
-        firmValue: fVal,
-        marketDeals: mMarket.length,
-        marketValue: mVal,
-        shareDealsPct: mMarket.length > 0 ? Number(((mFirm.length / mMarket.length) * 100).toFixed(1)) : 0,
-        shareValuePct: mVal > 0 ? Number(((fVal / mVal) * 100).toFixed(1)) : 0,
-      })
+      monthly6m.push(buildSeriesPoint(mLabel, mMarket, mFirm))
     }
 
     const semesters4: TimeSeriesPoint[] = []
@@ -608,17 +665,7 @@ export async function POST(req: Request) {
         const countryOk = isLatamWide || (tx.country || '').toLowerCase().includes(jurisdiction.toLowerCase())
         return d && d >= sStart && d <= sEnd && countryOk
       })
-      const fVal = sFirm.reduce((s, t) => s + getVal(t), 0)
-      const mVal = sMarket.reduce((s, t) => s + getVal(t), 0)
-      semesters4.push({
-        label: `S${sd.half} ${sd.year}`,
-        firmDeals: sFirm.length,
-        firmValue: fVal,
-        marketDeals: sMarket.length,
-        marketValue: mVal,
-        shareDealsPct: sMarket.length > 0 ? Number(((sFirm.length / sMarket.length) * 100).toFixed(1)) : 0,
-        shareValuePct: mVal > 0 ? Number(((fVal / mVal) * 100).toFixed(1)) : 0,
-      })
+      semesters4.push(buildSeriesPoint(`S${sd.half} ${sd.year}`, sMarket, sFirm))
     }
 
     const years3: TimeSeriesPoint[] = [years[2], years[1], years[0]].map(y => {
@@ -630,17 +677,7 @@ export async function POST(req: Request) {
         const countryOk = isLatamWide || (tx.country || '').toLowerCase().includes(jurisdiction.toLowerCase())
         return d && d >= yStart && d <= yEnd && countryOk
       })
-      const fVal = yFirm.reduce((s, t) => s + getVal(t), 0)
-      const mVal = yMarket.reduce((s, t) => s + getVal(t), 0)
-      return {
-        label: String(y),
-        firmDeals: yFirm.length,
-        firmValue: fVal,
-        marketDeals: yMarket.length,
-        marketValue: mVal,
-        shareDealsPct: yMarket.length > 0 ? Number(((yFirm.length / yMarket.length) * 100).toFixed(1)) : 0,
-        shareValuePct: mVal > 0 ? Number(((fVal / mVal) * 100).toFixed(1)) : 0,
-      }
+      return buildSeriesPoint(String(y), yMarket, yFirm)
     })
 
     // 7. KPI Matrix: Prime (Top 10) vs Otras — Aggregate + by Service (Slide 6 of PPTX)
@@ -802,6 +839,8 @@ export async function POST(req: Request) {
       periodPub: number
       periodConf: number
       periodVal: number
+      currentH1Ids: Set<string>
+      currentH1Val: number
       firmIds: Set<string>
       byYear: Record<number, { ids: Set<string>; val: number }>
     }
@@ -811,6 +850,8 @@ export async function POST(req: Request) {
       periodPub: 0,
       periodConf: 0,
       periodVal: 0,
+      currentH1Ids: new Set(),
+      currentH1Val: 0,
       firmIds: new Set(),
       byYear: {
         [years[0]]: { ids: new Set(), val: 0 },
@@ -823,11 +864,15 @@ export async function POST(req: Request) {
     const finMap = new Map<string, GenericAgg>()
     const corpMap = new Map<string, GenericAgg>()
 
+    const h1Start = new Date(Date.UTC(years[0], 0, 1))
+    const h1End = new Date(Date.UTC(years[0], 5, 30, 23, 59, 59, 999))
+
     for (const tx of marketRawTxs) {
       const effDate = getEffectiveDate(tx)
       if (!effDate) continue
       const y = effDate.getUTCFullYear()
       const isInSel = effDate >= periodStart && effDate <= periodEnd
+      const isInH1 = effDate >= h1Start && effDate <= h1End
       const val = getVal(tx)
       const isFirm = firmFocusIds.has(tx.id) || (tx.advisors || []).some((a: any) => targetFirmIdSet.has(a.firm?.id))
 
@@ -839,6 +884,10 @@ export async function POST(req: Request) {
           g.periodIds.add(tx.id)
           if (val > 0) { g.periodPub++; g.periodVal += val } else { g.periodConf++ }
           if (isFirm) g.firmIds.add(tx.id)
+        }
+        if (isInH1 && !g.currentH1Ids.has(tx.id)) {
+          g.currentH1Ids.add(tx.id)
+          if (val > 0) g.currentH1Val += val
         }
         if (g.byYear[y] && !g.byYear[y].ids.has(tx.id)) {
           g.byYear[y].ids.add(tx.id)
@@ -858,6 +907,10 @@ export async function POST(req: Request) {
           if (val > 0) { g.periodPub++; g.periodVal += val } else { g.periodConf++ }
           if (isFirm) g.firmIds.add(tx.id)
         }
+        if (isInH1 && !g.currentH1Ids.has(tx.id)) {
+          g.currentH1Ids.add(tx.id)
+          if (val > 0) g.currentH1Val += val
+        }
         if (g.byYear[y] && !g.byYear[y].ids.has(tx.id)) {
           g.byYear[y].ids.add(tx.id)
           if (val > 0) g.byYear[y].val += val
@@ -871,11 +924,15 @@ export async function POST(req: Request) {
       const rY2 = new Map<string, number>()
       Array.from(map.values())
         .filter(g => g.byYear[years[1]].ids.size > 0)
-        .sort((a, b) => b.byYear[years[1]].ids.size - a.byYear[years[1]].ids.size || b.byYear[years[1]].val - a.byYear[years[1]].val)
+        .sort((a, b) => sortBy === 'value'
+          ? (b.byYear[years[1]].val - a.byYear[years[1]].val || b.byYear[years[1]].ids.size - a.byYear[years[1]].ids.size)
+          : (b.byYear[years[1]].ids.size - a.byYear[years[1]].ids.size || b.byYear[years[1]].val - a.byYear[years[1]].val))
         .forEach((g, i) => rY1.set(g.name, i + 1))
       Array.from(map.values())
         .filter(g => g.byYear[years[2]].ids.size > 0)
-        .sort((a, b) => b.byYear[years[2]].ids.size - a.byYear[years[2]].ids.size || b.byYear[years[2]].val - a.byYear[years[2]].val)
+        .sort((a, b) => sortBy === 'value'
+          ? (b.byYear[years[2]].val - a.byYear[years[2]].val || b.byYear[years[2]].ids.size - a.byYear[years[2]].ids.size)
+          : (b.byYear[years[2]].ids.size - a.byYear[years[2]].ids.size || b.byYear[years[2]].val - a.byYear[years[2]].val))
         .forEach((g, i) => rY2.set(g.name, i + 1))
 
       arr.sort((a, b) => {
@@ -900,6 +957,7 @@ export async function POST(req: Request) {
           rankPrev2: rY2.get(g.name) || null,
           growthDealsPct: calcGrowthPct(g.byYear[years[0]].ids.size, g.byYear[years[1]].ids.size),
           growthValuePct: calcGrowthPct(g.byYear[years[0]].val, g.byYear[years[1]].val),
+          currentH1Value: g.currentH1Val,
           firmDealsInItem: g.firmIds.size,
           firmSharePct: sharePct,
           workedWithFirm: g.firmIds.size > 0,
@@ -908,13 +966,13 @@ export async function POST(req: Request) {
       })
     }
 
-    const allIndustriesRanked = finalizeGenericMap(indMap, 'deals')
+    const allIndustriesRanked = finalizeGenericMap(indMap, rankSortBy)
     const topIndustries = allIndustriesRanked.slice(0, 10)
     const whiteSpaceIndustries = allIndustriesRanked
       .filter(i => i.name !== 'Varios / Sin Clasificar' && (i.firmDealsInItem || 0) === 0 && i.dealsCurrent >= 2)
       .slice(0, 6)
-    const topFinancialEntities = finalizeGenericMap(finMap, 'deals').slice(0, 10)
-    const topCompanies = finalizeGenericMap(corpMap, 'deals').slice(0, 10)
+    const topFinancialEntities = finalizeGenericMap(finMap, rankSortBy).slice(0, 10)
+    const topCompanies = finalizeGenericMap(corpMap, rankSortBy).slice(0, 10)
 
     // 11. Internal Firm Intelligence: Top Lawyers, Cross-Border Corridors, Frequent Counterparts
     const lawyerMap = new Map<string, { name: string; deals: number; value: number; svcCount: Record<string, number> }>()
@@ -1012,6 +1070,12 @@ export async function POST(req: Request) {
     const emblematicMarketDeals = [...marketPeriodTxs]
       .sort((a, b) => getVal(b) - getVal(a) || (getEffectiveDate(b)?.getTime() || 0) - (getEffectiveDate(a)?.getTime() || 0))
       .slice(0, 5)
+      .map(tx => mapEmblematic(tx, firmFocusIds.has(tx.id)))
+
+    const emblematicFinancialDeals = marketPeriodTxs
+      .filter(tx => (tx.companies || []).some((c: any) => c.company?.name && isFinancialEntity(c.company.name, c.role)))
+      .sort((a, b) => getVal(b) - getVal(a) || (getEffectiveDate(b)?.getTime() || 0) - (getEffectiveDate(a)?.getTime() || 0))
+      .slice(0, 3)
       .map(tx => mapEmblematic(tx, firmFocusIds.has(tx.id)))
 
     // 13. Executive AI Insights (OpenAI GPT-6.1 Terra with GPT-6 Luna & deterministic fallback)
@@ -1185,11 +1249,15 @@ ${JSON.stringify(dataBrief)}`
         selectedSedesLabels: matchingFirms.map(f => f.name.trim()),
         allSedesIncluded,
         jurisdiction: isLatamWide ? 'Toda Latinoamérica' : jurisdiction,
+        coCountryFilter: hasCoCountry ? coCountryFilter : 'Todos',
+        industryFilter: hasIndustryFilter ? industryFilter : 'Todas',
         periodLabel,
         periodPreset,
         dateStart: periodStart.toISOString().slice(0, 10),
         dateEnd: periodEnd.toISOString().slice(0, 10),
         serviceFilter,
+        rankSortBy,
+        reportFormat,
         customClientLabel: customClientLabel.trim() || `Comité de Dirección · ${firmBaseName.trim()}`,
         yearsLabel: years,
       },
@@ -1238,6 +1306,7 @@ ${JSON.stringify(dataBrief)}`
       frequentCounterparts,
       emblematicFirmDeals,
       emblematicMarketDeals,
+      emblematicFinancialDeals,
     }
 
     return NextResponse.json(payload)
