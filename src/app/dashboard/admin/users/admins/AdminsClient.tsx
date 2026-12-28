@@ -5,6 +5,7 @@ import { Search, Loader2, UserPlus, Power, PowerOff, ShieldCheck } from 'lucide-
 import { toggleUserActiveStatus } from '../user-actions'
 import ConfirmModal from '@/components/ui/ConfirmModal'
 import CreateManualUserModal from '../legacy/CreateManualUserModal'
+import LastLoginCell, { type LoginLogEntry } from '../LastLoginCell'
 
 type UIUser = {
   id: string
@@ -13,6 +14,9 @@ type UIUser = {
   role: string
   isActive: boolean
   createdAt: string
+  firstLoginAt?: string | null
+  lastLoginAt?: string | null
+  recentLogins?: LoginLogEntry[]
 }
 
 export default function AdminsClient({ initialUsers }: { initialUsers: UIUser[] }) {
@@ -81,6 +85,9 @@ export default function AdminsClient({ initialUsers }: { initialUsers: UIUser[] 
                 Estado de Acceso
               </th>
               <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
+                Último Acceso
+              </th>
+              <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
                 Fecha Registro
               </th>
               <th scope="col" className="relative py-3.5 pl-3 pr-4 sm:pr-6">
@@ -112,6 +119,13 @@ export default function AdminsClient({ initialUsers }: { initialUsers: UIUser[] 
                       Desactivado Manual
                     </span>
                   )}
+                </td>
+                <td className="whitespace-nowrap px-3 py-4 text-sm">
+                  <LastLoginCell
+                    lastLoginAt={user.lastLoginAt}
+                    firstLoginAt={user.firstLoginAt}
+                    recentLogins={user.recentLogins}
+                  />
                 </td>
                 <td className="whitespace-nowrap px-3 py-4 text-sm text-foreground">
                   {new Date(user.createdAt).toLocaleDateString('es-ES')}
@@ -151,7 +165,7 @@ export default function AdminsClient({ initialUsers }: { initialUsers: UIUser[] 
             ))}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={4} className="py-10 text-center text-muted-foreground text-sm">
+                <td colSpan={5} className="py-10 text-center text-muted-foreground text-sm">
                   No se encontraron administradores.
                 </td>
               </tr>

@@ -3,6 +3,7 @@ import { openai } from '@ai-sdk/openai'
 import { generateText } from 'ai'
 import prisma from '@/lib/prisma'
 import { createClient } from '@/utils/supabase/server'
+import { computeOpenAiUsageCost } from '@/lib/aiPricing'
 import type {
   IntelligenceReportRequest,
   IntelligenceReportData,
@@ -12,6 +13,7 @@ import type {
   TimeSeriesPoint,
   SedePerformanceRow,
   AiExecutiveInsights,
+  AiUsageTelemetry,
 } from '@/types/intelligenceReport'
 
 export const maxDuration = 60
@@ -1134,6 +1136,20 @@ export async function POST(req: Request) {
     }
 
     let aiInsights: AiExecutiveInsights = deterministicInsights
+    let finalTelemetry: AiUsageTelemetry = {
+      model: includeAiInsights ? 'deterministic-fallback' : 'deterministic',
+      inputTokens: 0,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      textTokens: 0,
+      totalTokens: 0,
+      inputCostUsd: 0,
+      outputCostUsd: 0,
+      estimatedCostUsd: 0,
+      durationMs: 0,
+      ratesLabel: 'Motor Determinístico BI ($0.00)',
+    }
 
     if (includeAiInsights && process.env.OPENAI_API_KEY) {
       const dataBrief = {
@@ -1208,22 +1224,54 @@ ${JSON.stringify(dataBrief)}`
       ])]
 
       for (const modelId of candidateModels) {
+        const aiStartMs = Date.now()
         try {
           const isReasoning = /^(gpt-6|gpt-5|o[134])/.test(modelId)
-          const { text } = await generateText({
+          const { text, usage } = await generateText({
             model: openai(modelId),
             ...(isReasoning
               ? { providerOptions: { openai: { forceReasoning: true, reasoningEffort: 'low' } } }
               : { temperature: 0.25 }),
             prompt: aiPrompt,
           })
+          const durationMs = Date.now() - aiStartMs
+
+          const inputTokens = usage?.inputTokens ?? 0
+          const cachedInputTokens = usage?.inputTokenDetails?.cacheReadTokens ?? usage?.cachedInputTokens ?? 0
+          const outputTokens = usage?.outputTokens ?? 0
+          const reasoningTokens = usage?.outputTokenDetails?.reasoningTokens ?? usage?.reasoningTokens ?? 0
+          const textTokens = usage?.outputTokenDetails?.textTokens ?? Math.max(0, outputTokens - reasoningTokens)
+          const totalTokens = usage?.totalTokens ?? (inputTokens + outputTokens)
+          const cost = computeOpenAiUsageCost({
+            model: modelId,
+            inputTokens,
+            cachedInputTokens,
+            outputTokens,
+          })
+
+          const telemetryObj: AiUsageTelemetry = {
+            model: modelId,
+            inputTokens,
+            cachedInputTokens,
+            outputTokens,
+            reasoningTokens,
+            textTokens,
+            totalTokens,
+            inputCostUsd: cost.inputCostUsd,
+            outputCostUsd: cost.outputCostUsd,
+            estimatedCostUsd: cost.estimatedCostUsd,
+            durationMs,
+            ratesLabel: cost.ratesLabel,
+          }
 
           const cleanedJson = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
           const parsed = JSON.parse(cleanedJson)
           if (parsed?.headline && Array.isArray(parsed?.resumenEjecutivo) && Array.isArray(parsed?.oportunidadesComerciales)) {
+            finalTelemetry = telemetryObj
             aiInsights = {
               source: 'openai',
               modelUsed: modelId,
+              telemetry: isAdmin ? telemetryObj : undefined,
               headline: parsed.headline,
               resumenEjecutivo: parsed.resumenEjecutivo,
               fortalezasCompetitivas: parsed.fortalezasCompetitivas || deterministicInsights.fortalezasCompetitivas,
@@ -1239,7 +1287,31 @@ ${JSON.stringify(dataBrief)}`
       }
     }
 
+    if (!aiInsights.telemetry && isAdmin) {
+      aiInsights = { ...aiInsights, telemetry: finalTelemetry }
+    }
+
     const reportId = `AG-BI-${refYear}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`
+
+    // Persist AI token & cost log for admin observability (non-blocking)
+    await prisma.reportUsageLog.create({
+      data: {
+        reportId,
+        userId: dbUser.id,
+        userEmail: dbUser.email,
+        firmName: targetDisplayKey,
+        jurisdiction: isLatamWide ? 'Toda Latinoamérica' : jurisdiction,
+        periodLabel,
+        model: finalTelemetry.model,
+        inputTokens: finalTelemetry.inputTokens,
+        cachedInputTokens: finalTelemetry.cachedInputTokens,
+        outputTokens: finalTelemetry.outputTokens,
+        reasoningTokens: finalTelemetry.reasoningTokens,
+        totalTokens: finalTelemetry.totalTokens,
+        estimatedCostUsd: finalTelemetry.estimatedCostUsd,
+        durationMs: finalTelemetry.durationMs,
+      },
+    }).catch((logErr: any) => console.error('[REPORT_USAGE_LOG_ERROR]', logErr))
 
     const payload: IntelligenceReportData = {
       meta: {

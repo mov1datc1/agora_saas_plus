@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Search, MoreVertical, CheckCircle2, XCircle, Shield, ShieldOff, Loader2, ArrowUpRight, KeyRound, Copy, Check, Mail } from 'lucide-react'
+import { Search, MoreVertical, CheckCircle2, XCircle, Shield, ShieldOff, Loader2, ArrowUpRight, KeyRound, Copy, Check, Mail, ArrowUpDown } from 'lucide-react'
 import { deactivateUser, reactivateUser } from './actions'
 import { resetUserPassword, sendTrialReminderManually } from './user-actions'
 import PromoteUserModal from './PromoteUserModal'
+import LastLoginCell, { type LoginLogEntry } from './LastLoginCell'
 
 type UIUser = {
   id: string
@@ -16,12 +17,14 @@ type UIUser = {
   createdAt: string
   firstLoginAt?: string | null
   lastLoginAt?: string | null
+  recentLogins?: LoginLogEntry[]
   trialReminderSentAt?: string | null
 }
 
 export default function UsersClient({ initialUsers, currentUserRole }: { initialUsers: UIUser[], currentUserRole?: string }) {
   const [users, setUsers] = useState<UIUser[]>(initialUsers)
   const [searchQuery, setSearchQuery] = useState('')
+  const [sortByLogin, setSortByLogin] = useState<'none' | 'desc' | 'asc'>('none')
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [promoteUser, setPromoteUser] = useState<UIUser | null>(null)
   const [resetResult, setResetResult] = useState<{ userName: string, tempPassword: string } | null>(null)
@@ -33,11 +36,21 @@ export default function UsersClient({ initialUsers, currentUserRole }: { initial
   }
 
   const filteredUsers = useMemo(() => {
-    return users.filter(u => 
-      u.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+    const base = users.filter(u =>
+      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       u.email.toLowerCase().includes(searchQuery.toLowerCase())
     )
-  }, [users, searchQuery])
+    if (sortByLogin === 'none') return base
+    return [...base].sort((a, b) => {
+      const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0
+      const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0
+      return sortByLogin === 'desc' ? tb - ta : ta - tb
+    })
+  }, [users, searchQuery, sortByLogin])
+
+  const cycleLoginSort = () => {
+    setSortByLogin(prev => (prev === 'none' ? 'desc' : prev === 'desc' ? 'asc' : 'none'))
+  }
 
   const handleDeactivate = async (id: string) => {
     setLoadingId(id)
@@ -117,6 +130,17 @@ export default function UsersClient({ initialUsers, currentUserRole }: { initial
                 Estado Suscripción
               </th>
               <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
+                <button
+                  type="button"
+                  onClick={cycleLoginSort}
+                  className="inline-flex items-center gap-1.5 hover:text-brand transition-colors cursor-pointer"
+                  title="Ordenar por última conexión"
+                >
+                  Último Acceso
+                  <ArrowUpDown className={`h-3.5 w-3.5 ${sortByLogin !== 'none' ? 'text-brand' : 'text-muted-foreground'}`} />
+                </button>
+              </th>
+              <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
                 Fecha Registro
               </th>
               <th scope="col" className="relative py-3.5 pl-3 pr-4 sm:pr-6">
@@ -170,6 +194,13 @@ export default function UsersClient({ initialUsers, currentUserRole }: { initial
                       Aviso enviado: {new Date(user.trialReminderSentAt).toLocaleDateString('es-ES')}
                     </span>
                   )}
+                </td>
+                <td className="whitespace-nowrap px-3 py-4 text-sm">
+                  <LastLoginCell
+                    lastLoginAt={user.lastLoginAt}
+                    firstLoginAt={user.firstLoginAt}
+                    recentLogins={user.recentLogins}
+                  />
                 </td>
                 <td className="whitespace-nowrap px-3 py-4 text-sm text-muted-foreground">
                   {new Date(user.createdAt).toLocaleDateString('es-ES')}
@@ -230,7 +261,7 @@ export default function UsersClient({ initialUsers, currentUserRole }: { initial
             ))}
             {filteredUsers.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-muted-foreground text-sm">
+                <td colSpan={6} className="py-10 text-center text-muted-foreground text-sm">
                   No se encontraron usuarios.
                 </td>
               </tr>

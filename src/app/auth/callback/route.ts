@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
+import { recordUserLoginByEmail } from '@/lib/recordUserLogin'
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
@@ -20,16 +21,7 @@ export async function GET(request: Request) {
       try {
         const { data: { user } } = await supabase.auth.getUser()
         if (user?.email) {
-          const prisma = (await import('@/lib/prisma')).default
-          const now = new Date()
-          await prisma.user.updateMany({
-            where: { email: user.email, firstLoginAt: null },
-            data: { firstLoginAt: now, lastLoginAt: now }
-          })
-          await prisma.user.updateMany({
-            where: { email: user.email },
-            data: { lastLoginAt: now }
-          })
+          await recordUserLoginByEmail(user.email, type === 'recovery' ? 'recovery' : 'magiclink', 0)
         }
       } catch (trackErr) {
         console.error('[CALLBACK_TRACK_ERROR]', trackErr)
@@ -49,16 +41,7 @@ export async function GET(request: Request) {
       try {
         const { data: { user } } = await supabase.auth.getUser()
         if (user?.email) {
-          const prisma = (await import('@/lib/prisma')).default
-          const now = new Date()
-          await prisma.user.updateMany({
-            where: { email: user.email, firstLoginAt: null },
-            data: { firstLoginAt: now, lastLoginAt: now }
-          })
-          await prisma.user.updateMany({
-            where: { email: user.email },
-            data: { lastLoginAt: now }
-          })
+          await recordUserLoginByEmail(user.email, type === 'recovery' ? 'recovery' : 'magiclink', 0)
         }
       } catch (trackErr) {
         console.error('[CALLBACK_TRACK_ERROR]', trackErr)

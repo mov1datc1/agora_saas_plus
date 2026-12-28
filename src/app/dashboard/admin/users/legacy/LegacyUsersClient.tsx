@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Search, Loader2, UserPlus, Power, PowerOff, Calendar, ChevronDown, ChevronRight, Users, User, KeyRound, Copy, Check } from 'lucide-react'
+import { Search, Loader2, UserPlus, Power, PowerOff, Calendar, ChevronDown, ChevronRight, Users, User, KeyRound, Copy, Check, ArrowUpDown } from 'lucide-react'
 import { toggleUserActiveStatus, updateManualSubscription, resetUserPassword } from '../user-actions'
 import ConfirmModal from '@/components/ui/ConfirmModal'
 import CreateManualUserModal from './CreateManualUserModal'
+import LastLoginCell, { type LoginLogEntry } from '../LastLoginCell'
 
 type UIUser = {
   id: string
@@ -17,6 +18,9 @@ type UIUser = {
   isActive: boolean
   currentPeriodEnd: string | null
   createdAt: string
+  firstLoginAt?: string | null
+  lastLoginAt?: string | null
+  recentLogins?: LoginLogEntry[]
 }
 
 // Helper to get account type label and style
@@ -105,6 +109,13 @@ function UserRow({
           </span>
         )}
       </td>
+      <td className="whitespace-nowrap px-3 py-4 text-sm">
+        <LastLoginCell
+          lastLoginAt={user.lastLoginAt}
+          firstLoginAt={user.firstLoginAt}
+          recentLogins={user.recentLogins}
+        />
+      </td>
       <td className="whitespace-nowrap px-3 py-4 text-sm text-foreground font-medium">
         {user.currentPeriodEnd ? new Date(user.currentPeriodEnd).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric'}) : 'Sin fecha'}
       </td>
@@ -154,6 +165,7 @@ function UserRow({
 export default function LegacyUsersClient({ initialUsers }: { initialUsers: UIUser[] }) {
   const [users, setUsers] = useState<UIUser[]>(initialUsers)
   const [searchQuery, setSearchQuery] = useState('')
+  const [sortByLogin, setSortByLogin] = useState<'none' | 'desc' | 'asc'>('none')
   const [loadingId, setLoadingId] = useState<string | null>(null)
   
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -198,21 +210,40 @@ export default function LegacyUsersClient({ initialUsers }: { initialUsers: UIUs
   }, [users])
 
   const filteredParents = useMemo(() => {
-    if (!searchQuery) return parentUsers
-    const q = searchQuery.toLowerCase()
-    return parentUsers.filter(u => {
-      // Match parent or any of their children
-      if (u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) return true
-      const children = childMap[u.id] || []
-      return children.some(c => c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q))
+    const base = !searchQuery
+      ? parentUsers
+      : parentUsers.filter(u => {
+          const q = searchQuery.toLowerCase()
+          if (u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) return true
+          const children = childMap[u.id] || []
+          return children.some(c => c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q))
+        })
+    if (sortByLogin === 'none') return base
+    return [...base].sort((a, b) => {
+      const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0
+      const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0
+      return sortByLogin === 'desc' ? tb - ta : ta - tb
     })
-  }, [parentUsers, childMap, searchQuery])
+  }, [parentUsers, childMap, searchQuery, sortByLogin])
 
   const filteredStandalone = useMemo(() => {
-    if (!searchQuery) return standaloneUsers
-    const q = searchQuery.toLowerCase()
-    return standaloneUsers.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-  }, [standaloneUsers, searchQuery])
+    const base = !searchQuery
+      ? standaloneUsers
+      : standaloneUsers.filter(u => {
+          const q = searchQuery.toLowerCase()
+          return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+        })
+    if (sortByLogin === 'none') return base
+    return [...base].sort((a, b) => {
+      const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0
+      const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0
+      return sortByLogin === 'desc' ? tb - ta : ta - tb
+    })
+  }, [standaloneUsers, searchQuery, sortByLogin])
+
+  const cycleLoginSort = () => {
+    setSortByLogin(prev => (prev === 'none' ? 'desc' : prev === 'desc' ? 'asc' : 'none'))
+  }
 
   const handleToggleActive = async () => {
     if (!confirmAction) return
@@ -319,6 +350,17 @@ export default function LegacyUsersClient({ initialUsers }: { initialUsers: UIUs
                 Estado Sistema
               </th>
               <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
+                <button
+                  type="button"
+                  onClick={cycleLoginSort}
+                  className="inline-flex items-center gap-1.5 hover:text-brand transition-colors cursor-pointer"
+                  title="Ordenar por última conexión"
+                >
+                  Último Acceso
+                  <ArrowUpDown className={`h-3.5 w-3.5 ${sortByLogin !== 'none' ? 'text-brand' : 'text-muted-foreground'}`} />
+                </button>
+              </th>
+              <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold text-foreground">
                 Vencimiento
               </th>
               <th scope="col" className="relative py-3.5 pl-3 pr-4 sm:pr-6">
@@ -389,6 +431,13 @@ export default function LegacyUsersClient({ initialUsers }: { initialUsers: UIUs
                         </span>
                       )}
                     </td>
+                    <td className="whitespace-nowrap px-3 py-4 text-sm">
+                      <LastLoginCell
+                        lastLoginAt={parent.lastLoginAt}
+                        firstLoginAt={parent.firstLoginAt}
+                        recentLogins={parent.recentLogins}
+                      />
+                    </td>
                     <td className="whitespace-nowrap px-3 py-4 text-sm text-foreground font-medium">
                       {parent.currentPeriodEnd ? new Date(parent.currentPeriodEnd).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric'}) : 'Sin fecha'}
                     </td>
@@ -457,7 +506,7 @@ export default function LegacyUsersClient({ initialUsers }: { initialUsers: UIUs
 
             {filteredParents.length === 0 && filteredStandalone.length === 0 && (
               <tr>
-                <td colSpan={4} className="py-10 text-center text-muted-foreground text-sm">
+                <td colSpan={5} className="py-10 text-center text-muted-foreground text-sm">
                   No se encontraron usuarios manuales.
                 </td>
               </tr>

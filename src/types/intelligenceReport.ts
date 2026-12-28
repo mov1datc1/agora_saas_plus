@@ -155,9 +155,25 @@ export interface EmblematicDealRow {
   isFirmDeal: boolean
 }
 
+export interface AiUsageTelemetry {
+  model: string
+  inputTokens: number
+  cachedInputTokens: number
+  outputTokens: number
+  reasoningTokens: number
+  textTokens: number
+  totalTokens: number
+  inputCostUsd: number
+  outputCostUsd: number
+  estimatedCostUsd: number
+  durationMs: number
+  ratesLabel: string
+}
+
 export interface AiExecutiveInsights {
   source: 'openai' | 'deterministic'
   modelUsed?: string
+  telemetry?: AiUsageTelemetry
   headline: string
   resumenEjecutivo: string[]
   fortalezasCompetitivas: string[]

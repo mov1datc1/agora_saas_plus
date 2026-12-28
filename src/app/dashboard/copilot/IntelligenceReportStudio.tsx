@@ -24,6 +24,12 @@ import {
   ArrowUpRight,
   Compass,
   ShieldCheck,
+  Cpu,
+  DollarSign,
+  Clock,
+  History,
+  ChevronUp,
+  EyeOff,
 } from 'lucide-react'
 import {
   ResponsiveContainer,
@@ -61,6 +67,51 @@ function fmtUsd(val: number | null | undefined): string {
 function fmtDelta(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+}
+
+function fmtCostUsd(val: number | null | undefined): string {
+  if (!val || val <= 0) return '$0.0000 USD'
+  if (val < 0.01) return `$${val.toFixed(4)} USD`
+  if (val < 1) return `$${val.toFixed(3)} USD`
+  return `$${val.toFixed(2)} USD`
+}
+
+function fmtInt(val: number | null | undefined): string {
+  return (val || 0).toLocaleString('es-ES')
+}
+
+interface ReportUsageSummary {
+  month: {
+    reportsCount: number
+    inputTokens: number
+    outputTokens: number
+    totalTokens: number
+    estimatedCostUsd: number
+  }
+  allTime: {
+    reportsCount: number
+    inputTokens: number
+    outputTokens: number
+    totalTokens: number
+    estimatedCostUsd: number
+  }
+  recent: Array<{
+    id: string
+    reportId: string
+    userEmail: string | null
+    firmName: string
+    jurisdiction: string
+    periodLabel: string
+    model: string
+    inputTokens: number
+    cachedInputTokens: number
+    outputTokens: number
+    reasoningTokens: number
+    totalTokens: number
+    estimatedCostUsd: number
+    durationMs: number
+    createdAt: string
+  }>
 }
 
 const PERIOD_OPTIONS: Array<{ id: ReportPeriodPreset; label: string; sub: string }> = [
@@ -106,8 +157,21 @@ export default function IntelligenceReportStudio() {
   const [chartComparison, setChartComparison] = useState<'firmVsMarket' | 'primeVsOther'>('firmVsMarket')
   const [chartMetric, setChartMetric] = useState<'deals' | 'value'>('deals')
   const [activeEntityTab, setActiveEntityTab] = useState<'banks' | 'companies'>('banks')
+  const [usageSummary, setUsageSummary] = useState<ReportUsageSummary | null>(null)
+  const [showUsageHistory, setShowUsageHistory] = useState(false)
 
   const dropdownRef = useRef<HTMLDivElement>(null)
+
+  const loadUsageSummary = async () => {
+    try {
+      const res = await fetch('/api/reports/usage')
+      if (!res.ok) return
+      const data = await res.json()
+      setUsageSummary(data)
+    } catch {
+      // Non-critical admin telemetry
+    }
+  }
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -154,6 +218,7 @@ export default function IntelligenceReportStudio() {
       }
     }
     loadCatalog()
+    loadUsageSummary()
     return () => { active = false }
   }, [])
 
@@ -257,6 +322,7 @@ export default function IntelligenceReportStudio() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Error al generar el reporte.')
       setReport(data)
+      loadUsageSummary()
     } catch (err: any) {
       setError(err.message || 'Ocurrió un error al generar el reporte.')
     } finally {
@@ -810,6 +876,102 @@ export default function IntelligenceReportStudio() {
               <span>{error}</span>
             </div>
           )}
+
+          {/* Admin-Only AI Token & Cost Observability Bar */}
+          {usageSummary && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700/70 bg-slate-50/80 dark:bg-slate-900/40 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 text-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                    <Cpu className="w-3 h-3 text-[#FCA5A5]" />
+                    Consumo IA · Solo Admin
+                  </span>
+                  <div className="flex items-center gap-1.5 text-muted-foreground">
+                    <span>Mes actual:</span>
+                    <strong className="text-foreground">{usageSummary.month.reportsCount}</strong>
+                    <span>{usageSummary.month.reportsCount === 1 ? 'reporte' : 'reportes'}</span>
+                    <span className="text-border">·</span>
+                    <strong className="text-foreground">{fmtInt(usageSummary.month.totalTokens)}</strong>
+                    <span>tokens</span>
+                    <span className="text-border">·</span>
+                    <strong className="text-emerald-700 dark:text-emerald-400">{fmtCostUsd(usageSummary.month.estimatedCostUsd)}</strong>
+                  </div>
+                  <div className="hidden sm:flex items-center gap-1.5 text-muted-foreground border-l border-border pl-4">
+                    <span>Histórico:</span>
+                    <strong className="text-foreground">{usageSummary.allTime.reportsCount}</strong>
+                    <span>rep.</span>
+                    <span className="text-border">·</span>
+                    <strong className="text-foreground">{fmtInt(usageSummary.allTime.totalTokens)}</strong>
+                    <span>tokens</span>
+                    <span className="text-border">·</span>
+                    <strong className="text-foreground">{fmtCostUsd(usageSummary.allTime.estimatedCostUsd)}</strong>
+                  </div>
+                </div>
+                {usageSummary.recent.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowUsageHistory(v => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand hover:underline cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    {showUsageHistory ? 'Ocultar historial' : `Ver últimos ${usageSummary.recent.length} reportes`}
+                    {showUsageHistory ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
+
+              {showUsageHistory && usageSummary.recent.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-border/70 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-[10px] uppercase tracking-wider text-muted-foreground border-b border-border/60">
+                        <th className="py-1.5 pr-3 text-left font-semibold">Fecha</th>
+                        <th className="py-1.5 px-2 text-left font-semibold">Firma / Mercado</th>
+                        <th className="py-1.5 px-2 text-left font-semibold">Modelo</th>
+                        <th className="py-1.5 px-2 text-right font-semibold">Entrada</th>
+                        <th className="py-1.5 px-2 text-right font-semibold">Salida</th>
+                        <th className="py-1.5 px-2 text-right font-semibold">Total Tokens</th>
+                        <th className="py-1.5 px-2 text-right font-semibold">Costo Est.</th>
+                        <th className="py-1.5 px-2 text-right font-semibold">Tiempo</th>
+                        <th className="py-1.5 pl-2 text-left font-semibold">Generado por</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {usageSummary.recent.map(log => (
+                        <tr key={log.id} className="hover:bg-muted/30">
+                          <td className="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">
+                            {new Date(log.createdAt).toLocaleString('es-ES', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td className="py-1.5 px-2">
+                            <span className="font-semibold text-foreground">{log.firmName}</span>
+                            <span className="text-muted-foreground"> · {log.jurisdiction}</span>
+                          </td>
+                          <td className="py-1.5 px-2 font-mono text-[11px] text-foreground">{log.model}</td>
+                          <td className="py-1.5 px-2 text-right tabular-nums text-muted-foreground">{fmtInt(log.inputTokens)}</td>
+                          <td className="py-1.5 px-2 text-right tabular-nums text-muted-foreground">{fmtInt(log.outputTokens)}</td>
+                          <td className="py-1.5 px-2 text-right tabular-nums font-semibold text-foreground">{fmtInt(log.totalTokens)}</td>
+                          <td className="py-1.5 px-2 text-right tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                            {fmtCostUsd(log.estimatedCostUsd)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right tabular-nums text-muted-foreground">
+                            {log.durationMs > 0 ? `${(log.durationMs / 1000).toFixed(1)}s` : '—'}
+                          </td>
+                          <td className="py-1.5 pl-2 text-muted-foreground truncate max-w-[160px]" title={log.userEmail || ''}>
+                            {log.userEmail || 'Admin'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -959,7 +1121,7 @@ export default function IntelligenceReportStudio() {
 
           {/* 2. AI Strategic Executive Advisory Brief */}
           <div className="rounded-2xl bg-surface border border-border shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-brand" />
                 Diagnóstico Estratégico &amp; Recomendaciones de Business Development
@@ -970,6 +1132,82 @@ export default function IntelligenceReportStudio() {
                   : 'Síntesis Determinística BI'}
               </span>
             </div>
+
+            {/* Admin-Only Per-Report AI Token & Cost Telemetry Card */}
+            {report.aiInsights.telemetry && (
+              <div className="rounded-xl bg-[#0F172A] text-slate-100 border border-slate-700/80 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-white/10">
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <Cpu className="w-3.5 h-3.5 text-[#FCA5A5]" />
+                    <span>Telemetría IA de Este Reporte</span>
+                    <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                      {report.aiInsights.telemetry.model}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                    <EyeOff className="w-3 h-3" />
+                    Solo visible para equipo Admin · No aparece en el PDF ni Excel del cliente
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                  <div className="rounded-lg bg-white/5 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Tokens Entrada</div>
+                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
+                      {fmtInt(report.aiInsights.telemetry.inputTokens)}
+                    </div>
+                    {report.aiInsights.telemetry.cachedInputTokens > 0 && (
+                      <div className="text-[10px] text-sky-300">
+                        {fmtInt(report.aiInsights.telemetry.cachedInputTokens)} en caché
+                      </div>
+                    )}
+                  </div>
+                  <div className="rounded-lg bg-white/5 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Tokens Salida</div>
+                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
+                      {fmtInt(report.aiInsights.telemetry.outputTokens)}
+                    </div>
+                    {report.aiInsights.telemetry.reasoningTokens > 0 && (
+                      <div className="text-[10px] text-slate-400">
+                        {fmtInt(report.aiInsights.telemetry.reasoningTokens)} raz. · {fmtInt(report.aiInsights.telemetry.textTokens)} txt
+                      </div>
+                    )}
+                  </div>
+                  <div className="rounded-lg bg-white/5 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Total Tokens</div>
+                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
+                      {fmtInt(report.aiInsights.telemetry.totalTokens)}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate" title={report.aiInsights.telemetry.ratesLabel}>
+                      {report.aiInsights.telemetry.ratesLabel}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                      <DollarSign className="w-3 h-3" /> Costo Estimado
+                    </div>
+                    <div className="text-sm font-extrabold text-emerald-300 tabular-nums mt-0.5">
+                      {fmtCostUsd(report.aiInsights.telemetry.estimatedCostUsd)}
+                    </div>
+                    <div className="text-[10px] text-emerald-200/75">
+                      In ${report.aiInsights.telemetry.inputCostUsd.toFixed(4)} · Out ${report.aiInsights.telemetry.outputCostUsd.toFixed(4)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-white/5 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Tiempo IA
+                    </div>
+                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
+                      {report.aiInsights.telemetry.durationMs > 0
+                        ? `${(report.aiInsights.telemetry.durationMs / 1000).toFixed(2)}s`
+                        : '0.00s'}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      {report.aiInsights.source === 'openai' ? 'OpenAI API' : 'Sin llamada LLM'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="rounded-xl bg-muted/40 border-l-4 border-brand px-4 py-3 text-sm font-bold text-foreground">
               {report.aiInsights.headline}

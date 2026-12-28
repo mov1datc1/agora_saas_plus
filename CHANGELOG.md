@@ -2,6 +2,26 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.14.1] — 2026-12-28 🔭 Telemetría de Tokens y Costos IA en Reportes 360° + Historial de Últimas 10 Conexiones de Usuarios
+
+### 💰 Observabilidad IA Exclusiva para Administradores (`/dashboard/copilot` + `ReportUsageLog`)
+- **Telemetría en vivo por reporte generado (`POST /api/reports/intelligence` + `src/lib/aiPricing.ts`)**: captura el modelo ejecutado (`gpt-6.1-terra`, `gpt-6-luna` o motor determinístico), **tokens de entrada** (incluyendo caché), **tokens de salida** (con desglose `razonamiento` vs. `texto`), **total de tokens**, **tiempo de generación IA** y **costo estimado en USD** según tarifas oficiales de OpenAI.
+- **Panel Admin-Only de Consumo Mensual, Histórico e Historial de Reportes (`GET /api/reports/usage` + `IntelligenceReportStudio.tsx`)**:
+  - Nueva tabla `ReportUsageLog` en Supabase PostgreSQL para persistir el consumo de todos los reportes generados por el equipo admin.
+  - Barra superior en el Studio mostrando consumo acumulado del **Mes Actual** e **Histórico Total**, con tabla desplegable de los últimos 15 reportes generados (fecha, firma, mercado, modelo, tokens entrada/salida/total, costo USD, latencia y administrador).
+  - Tarjeta de telemetría por reporte visible **únicamente en la vista Admin** (excluida por diseño del PDF y Excel exportados para firmas clientes).
+
+### 🕒 Monitoreo de Frecuencia de Uso y Últimas 10 Conexiones (`/dashboard/admin/users` + `UserLoginLog`)
+- **Registro Persistente de Conexiones (`UserLoginLog` + `src/lib/recordUserLogin.ts`)**:
+  - Registra automáticamente cada acceso de usuarios por **Contraseña (`password`)**, **Magic Link (`magiclink`)**, **Recuperación (`recovery`)** y **Sesión activa recurrente (`session` con throttle de 30 min)** para capturar visitas reales aun con cookies persistentes.
+  - Backfill inicial ejecutado para preservar los registros previos (`lastLoginAt` / `firstLoginAt`) como entradas `Histórico`.
+- **Columna `Último Acceso` + Tooltip Interactivo de Últimas 10 Conexiones (`LastLoginCell.tsx`)**:
+  - Integrado en **Clientes SaaS (Stripe)**, **Clientes Acuerdos / Legacy** (incluyendo titulares corporativos y miembros del equipo) y **Administradores**.
+  - Muestra fecha/hora exacta, frescura relativa con semáforo de actividad (verde ≤ 7d, ámbar 8–30d, gris > 30d) y contador de conexiones registradas.
+  - Al pasar el mouse (o hacer clic) despliega un tooltip flotante en portal (`document.body`, sin recortes de tabla) con las **últimas 10 conexiones numeradas**, hora exacta, método de ingreso y fecha de primer acceso, más botón para ordenar la tabla por última conexión.
+
+---
+
 ## [5.14.0] — 2026-12-28 📊 Cobertura 100% Modelo BI GRSoluciones (Storytelling, Customizar, Prime vs. Otras 6M/4S/3A & Tarjetas Gancho Firmas)
 
 ### ✨ 7 Mejoras Integrales en Ágora BI Studio (`Reportes Inteligentes 360°`) y Clasificación

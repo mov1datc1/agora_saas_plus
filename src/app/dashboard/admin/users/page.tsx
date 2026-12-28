@@ -16,7 +16,15 @@ export default async function AdminUsersPage() {
   const users = await prisma.user.findMany({
     include: {
       subscription: true,
-      children: true
+      children: true,
+      loginLogs: {
+        orderBy: { loggedInAt: 'desc' },
+        take: 10,
+        select: {
+          loggedInAt: true,
+          method: true,
+        },
+      },
     },
     orderBy: {
       createdAt: 'desc'
@@ -38,6 +46,10 @@ export default async function AdminUsersPage() {
     createdAt: u.createdAt.toISOString(),
     firstLoginAt: u.firstLoginAt?.toISOString() || null,
     lastLoginAt: u.lastLoginAt?.toISOString() || null,
+    recentLogins: (u.loginLogs || []).map((l: any) => ({
+      loggedInAt: l.loggedInAt.toISOString(),
+      method: l.method || 'login',
+    })),
     trialReminderSentAt: u.subscription?.trialReminderSentAt?.toISOString() || null,
   }))
 

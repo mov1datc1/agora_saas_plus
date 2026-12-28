@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import DunningBanner from "./DunningBanner";
 import { redirect } from 'next/navigation';
 import UnderConstruction from '@/components/layout/UnderConstruction';
+import { recordUserLoginById } from '@/lib/recordUserLogin';
 
 export default async function DashboardLayout({
   children,
@@ -90,19 +91,12 @@ export default async function DashboardLayout({
       }
     }
 
-    // Auto-track firstLoginAt and lastLoginAt
+    // Auto-track firstLoginAt, lastLoginAt, and UserLoginLog (throttled to 30m for returning sessions)
     const now = new Date();
     const needsFirstLogin = !dbUser.firstLoginAt;
     const lastLoginTime = dbUser.lastLoginAt ? new Date(dbUser.lastLoginAt).getTime() : 0;
-    // Update lastLoginAt if first time or if >15 minutes since last update
-    if (needsFirstLogin || now.getTime() - lastLoginTime > 15 * 60 * 1000) {
-      await prisma.user.update({
-        where: { id: dbUser.id },
-        data: {
-          firstLoginAt: needsFirstLogin ? now : undefined,
-          lastLoginAt: now,
-        }
-      }).catch(err => console.error('[LOGIN_TRACK_ERROR]', err));
+    if (needsFirstLogin || now.getTime() - lastLoginTime > 30 * 60 * 1000) {
+      await recordUserLoginById(dbUser.id, 'session', 30, dbUser.firstLoginAt);
     }
     
     const effectiveSub = dbUser.parentId ? dbUser.parent?.subscription : dbUser.subscription;

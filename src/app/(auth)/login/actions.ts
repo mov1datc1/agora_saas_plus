@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import prisma from '@/lib/prisma'
 import { supabaseAdmin } from '@/utils/supabase/admin'
+import { recordUserLoginByEmail } from '@/lib/recordUserLogin'
 
 export async function login(formData: FormData) {
   const supabase = await createClient()
@@ -33,15 +34,7 @@ export async function login(formData: FormData) {
   }
 
   try {
-    const now = new Date()
-    await prisma.user.updateMany({
-      where: { email: { equals: email, mode: 'insensitive' }, firstLoginAt: null },
-      data: { firstLoginAt: now, lastLoginAt: now }
-    })
-    await prisma.user.updateMany({
-      where: { email: { equals: email, mode: 'insensitive' } },
-      data: { lastLoginAt: now }
-    })
+    await recordUserLoginByEmail(email, 'password', 0)
 
     // Comprobar estado de suscripción y acceso para usuarios no-administradores
     const dbUser = await prisma.user.findFirst({
