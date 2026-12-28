@@ -2,6 +2,27 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.14.2] — 2026-12-28 📽️ Exportación Nativa PowerPoint (.pptx) Editable para Reportes 360° + Limpieza de Telemetría en Vista de Reporte
+
+### 📽️ Descarga Directa en PowerPoint 16:9 Editable (`POST /api/reports/export-pptx` + `reportPptxGenerator.ts`)
+- **Nuevo motor de presentaciones ejecutivas (`pptxgenjs` en servidor Node.js)**: genera en 1 clic un deck **16:9 Widescreen** (hasta **9 diapositivas** según las secciones marcadas en *Customizar*, o **6 diapositivas** en formato *Mensual/Trimestral*):
+  1. **Portada Ejecutiva Dark Navy** con 4 tarjetas KPI de resumen, metadatos de alcance y sello de firma/tier.
+  2. **Diagnóstico Ejecutivo, Scorecard, Desglose por Área (`M&A · Financiamientos · Emisiones`) y Narrativa Estratégica IA** (fortalezas, white-space BD y hoja de ruta).
+  3. **Evolución Temporal 6M · 4 Semestres · 3 Años** con **3 gráficas nativas editables** (Mercado vs. Firma y Prime vs. Otras en volumen y monto) + tabla numérica de 6 meses.
+  4. **Matriz KPI de Concentración (4 Pares)** y **Ranking Top 10 Firmas Prime Multi-Año** con fila `Totales Top 10`.
+  5. **Mix de Áreas, Desempeño por Sede y Firmas Emergentes (#11–#20)**.
+  6. **Top 10 Industrias (incl. `1er Semestre`) + Gráfica Nativa + Radar White-Space Comercial**.
+  7. **Top 10 Entidades Financieras + Gráfica Nativa y Tabla de Corporativos Líderes (`✓ Cliente` vs. `Objetivo BD`)**.
+  8. **Inteligencia Interna 360°**: Top Socios Dealmakers, Corredores Cross-Border (gráfica nativa + tabla) y Firmas Co-Asesoras.
+  9. **Casos Emblemáticos (3 Pilares)**: Firma, Mercado General y Entidades Financieras.
+- **Botón `PowerPoint (N slides)`** disponible tanto en la cabecera del Studio como en el banner del reporte generado, junto a **PDF** y **Excel BI (10 hojas)**.
+
+### 🧹 Separación Limpia de Telemetría IA (Solo Configurador Admin)
+- **Removida la tarjeta de tokens/costos del interior de la vista previa del reporte** (`IntelligenceReportStudio.tsx`) para garantizar que el cuerpo del reporte (incluso en capturas o pantallas compartidas con firmas clientes) nunca exponga datos internos de OpenAI.
+- **Toda la telemetría de costos y tokens** (incluyendo el consumo del **Último reporte**, **Mes actual**, **Histórico** e historial desplegable de los últimos 15 reportes) permanece centralizada exclusivamente en la barra **`Consumo IA · Solo Admin`** del panel configurador superior.
+
+---
+
 ## [5.14.1] — 2026-12-28 🔭 Telemetría de Tokens y Costos IA en Reportes 360° + Historial de Últimas 10 Conexiones de Usuarios
 
 ### 💰 Observabilidad IA Exclusiva para Administradores (`/dashboard/copilot` + `ReportUsageLog`)

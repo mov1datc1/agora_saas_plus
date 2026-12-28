@@ -25,11 +25,9 @@ import {
   Compass,
   ShieldCheck,
   Cpu,
-  DollarSign,
-  Clock,
   History,
   ChevronUp,
-  EyeOff,
+  Presentation,
 } from 'lucide-react'
 import {
   ResponsiveContainer,
@@ -151,6 +149,7 @@ export default function IntelligenceReportStudio() {
 
   // Report state
   const [isGenerating, setIsGenerating] = useState(false)
+  const [isExportingPptx, setIsExportingPptx] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<IntelligenceReportData | null>(null)
   const [activeChartHorizon, setActiveChartHorizon] = useState<'6m' | '4s' | '3y'>('6m')
@@ -294,6 +293,47 @@ export default function IntelligenceReportStudio() {
   }
 
   const activePdfPageCount = 2 + Object.values(pdfSections).filter(Boolean).length
+  const activePptxSlideCount =
+    2 +
+    (pdfSections.evolution ? 1 : 0) +
+    (pdfSections.primeMatrix ? 1 : 0) +
+    (pdfSections.serviceAndSedes ? 1 : 0) +
+    (pdfSections.industries ? 1 : 0) +
+    (pdfSections.entities ? 1 : 0) +
+    (pdfSections.talentAndDeals ? 2 : 0)
+
+  const handleExportPptx = async () => {
+    if (!report || isExportingPptx) return
+    setIsExportingPptx(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/reports/export-pptx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ report, sections: pdfSections }),
+      })
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}))
+        throw new Error(errData.error || 'No se pudo generar el archivo PowerPoint.')
+      }
+      const blob = await res.blob()
+      const disposition = res.headers.get('Content-Disposition') || ''
+      const match = disposition.match(/filename="([^"]+)"/)
+      const filename = match?.[1] || `Agora_Reporte_360_${report.meta.firmBaseName.replace(/\s+/g, '_')}.pptx`
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err: any) {
+      setError(err.message || 'Error al exportar PowerPoint.')
+    } finally {
+      setIsExportingPptx(false)
+    }
+  }
 
   const handleGenerateReport = async () => {
     if (!selectedFirm) return
@@ -445,10 +485,10 @@ export default function IntelligenceReportStudio() {
                 Ágora BI Studio · Reportes Vendibles a Firmas
               </div>
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-                Generador de Reportes Inteligentes 360° (PDF Ejecutivo)
+                Generador de Reportes Inteligentes 360° (PDF · PowerPoint · Excel)
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-                Selecciona cualquier firma y sus sedes para generar un informe ejecutivo de 8 páginas con evolución 6M/4S/3A, matriz Prime vs. Emergentes, entidades financieras, radar White-Space y diagnóstico estratégico con IA.
+                Selecciona cualquier firma y sus sedes para generar un informe ejecutivo exportable en PDF, PowerPoint editable (.pptx) con gráficas nativas y Excel BI (10 hojas), con evolución 6M/4S/3A, matriz Prime vs. Emergentes, entidades financieras, radar White-Space y diagnóstico estratégico con IA.
               </p>
             </div>
             {report && (
@@ -458,7 +498,19 @@ export default function IntelligenceReportStudio() {
                   className="inline-flex items-center gap-2 rounded-xl bg-[#E05C50] hover:bg-[#c94b40] text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-[#E05C50]/25 transition-all cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Descargar PDF Ejecutivo ({activePdfPageCount} págs)
+                  PDF ({activePdfPageCount} págs)
+                </button>
+                <button
+                  onClick={handleExportPptx}
+                  disabled={isExportingPptx}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white px-4 py-2.5 text-sm font-bold shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+                >
+                  {isExportingPptx ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Presentation className="w-4 h-4" />
+                  )}
+                  {isExportingPptx ? 'Generando PPTX...' : `PowerPoint (${activePptxSlideCount} slides)`}
                 </button>
                 <button
                   onClick={() => exportIntelligenceReportToExcel(report)}
@@ -756,10 +808,10 @@ export default function IntelligenceReportStudio() {
                   </div>
                 </div>
 
-                {/* Customizar Secciones del PDF */}
+                {/* Customizar Secciones del PDF / PPTX */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-border/60 text-xs">
                   <span className="font-bold text-muted-foreground uppercase text-[10px] tracking-wider">
-                    Customizar Secciones PDF ({activePdfPageCount} págs):
+                    Customizar Secciones ({activePdfPageCount} págs PDF · {activePptxSlideCount} slides PPTX):
                   </span>
                   {([
                     { key: 'evolution', label: 'Evolución 6M/4S/3A' },
@@ -886,6 +938,17 @@ export default function IntelligenceReportStudio() {
                     <Cpu className="w-3 h-3 text-[#FCA5A5]" />
                     Consumo IA · Solo Admin
                   </span>
+                  {report?.aiInsights?.telemetry && (
+                    <div className="flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 text-emerald-800 dark:text-emerald-300">
+                      <span className="font-semibold">Último reporte:</span>
+                      <span className="font-mono text-[11px]">{report.aiInsights.telemetry.model}</span>
+                      <span className="opacity-50">·</span>
+                      <strong>{fmtInt(report.aiInsights.telemetry.totalTokens)}</strong>
+                      <span>tok ({fmtInt(report.aiInsights.telemetry.inputTokens)} in / {fmtInt(report.aiInsights.telemetry.outputTokens)} out)</span>
+                      <span className="opacity-50">·</span>
+                      <strong className="font-extrabold">{fmtCostUsd(report.aiInsights.telemetry.estimatedCostUsd)}</strong>
+                    </div>
+                  )}
                   <div className="flex items-center gap-1.5 text-muted-foreground">
                     <span>Mes actual:</span>
                     <strong className="text-foreground">{usageSummary.month.reportsCount}</strong>
@@ -1037,13 +1100,25 @@ export default function IntelligenceReportStudio() {
                   {' · '}Destinatario: {report.meta.customClientLabel}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => printExecutiveReportPdf(report, pdfSections)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-white text-[#0B1220] hover:bg-slate-100 px-4 py-2 text-xs font-bold shadow-sm transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-white text-[#0B1220] hover:bg-slate-100 px-3.5 py-2 text-xs font-bold shadow-sm transition-all cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#E05C50]" />
                   Exportar PDF ({activePdfPageCount} págs)
+                </button>
+                <button
+                  onClick={handleExportPptx}
+                  disabled={isExportingPptx}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-bold shadow-sm transition-all cursor-pointer"
+                >
+                  {isExportingPptx ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Presentation className="w-4 h-4" />
+                  )}
+                  {isExportingPptx ? 'Generando...' : `Exportar PPTX (${activePptxSlideCount} slides)`}
                 </button>
               </div>
             </div>
@@ -1132,82 +1207,6 @@ export default function IntelligenceReportStudio() {
                   : 'Síntesis Determinística BI'}
               </span>
             </div>
-
-            {/* Admin-Only Per-Report AI Token & Cost Telemetry Card */}
-            {report.aiInsights.telemetry && (
-              <div className="rounded-xl bg-[#0F172A] text-slate-100 border border-slate-700/80 px-4 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-white/10">
-                  <div className="flex items-center gap-2 text-xs font-bold">
-                    <Cpu className="w-3.5 h-3.5 text-[#FCA5A5]" />
-                    <span>Telemetría IA de Este Reporte</span>
-                    <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] text-slate-200">
-                      {report.aiInsights.telemetry.model}
-                    </span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-                    <EyeOff className="w-3 h-3" />
-                    Solo visible para equipo Admin · No aparece en el PDF ni Excel del cliente
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                  <div className="rounded-lg bg-white/5 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Tokens Entrada</div>
-                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                      {fmtInt(report.aiInsights.telemetry.inputTokens)}
-                    </div>
-                    {report.aiInsights.telemetry.cachedInputTokens > 0 && (
-                      <div className="text-[10px] text-sky-300">
-                        {fmtInt(report.aiInsights.telemetry.cachedInputTokens)} en caché
-                      </div>
-                    )}
-                  </div>
-                  <div className="rounded-lg bg-white/5 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Tokens Salida</div>
-                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                      {fmtInt(report.aiInsights.telemetry.outputTokens)}
-                    </div>
-                    {report.aiInsights.telemetry.reasoningTokens > 0 && (
-                      <div className="text-[10px] text-slate-400">
-                        {fmtInt(report.aiInsights.telemetry.reasoningTokens)} raz. · {fmtInt(report.aiInsights.telemetry.textTokens)} txt
-                      </div>
-                    )}
-                  </div>
-                  <div className="rounded-lg bg-white/5 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">Total Tokens</div>
-                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                      {fmtInt(report.aiInsights.telemetry.totalTokens)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate" title={report.aiInsights.telemetry.ratesLabel}>
-                      {report.aiInsights.telemetry.ratesLabel}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-                      <DollarSign className="w-3 h-3" /> Costo Estimado
-                    </div>
-                    <div className="text-sm font-extrabold text-emerald-300 tabular-nums mt-0.5">
-                      {fmtCostUsd(report.aiInsights.telemetry.estimatedCostUsd)}
-                    </div>
-                    <div className="text-[10px] text-emerald-200/75">
-                      In ${report.aiInsights.telemetry.inputCostUsd.toFixed(4)} · Out ${report.aiInsights.telemetry.outputCostUsd.toFixed(4)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-white/5 px-3 py-2">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> Tiempo IA
-                    </div>
-                    <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                      {report.aiInsights.telemetry.durationMs > 0
-                        ? `${(report.aiInsights.telemetry.durationMs / 1000).toFixed(2)}s`
-                        : '0.00s'}
-                    </div>
-                    <div className="text-[10px] text-slate-400">
-                      {report.aiInsights.source === 'openai' ? 'OpenAI API' : 'Sin llamada LLM'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
 
             <div className="rounded-xl bg-muted/40 border-l-4 border-brand px-4 py-3 text-sm font-bold text-foreground">
               {report.aiInsights.headline}
