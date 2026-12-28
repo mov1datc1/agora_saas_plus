@@ -2,6 +2,23 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.12.2] — 2026-12-28 🚀 Migración a OpenAI GPT-6 (`gpt-6.1-terra` & `gpt-6-luna`), Unificación Terminológica y Pulido Editorial PDF
+
+### 🤖 Migración Preventiva de Modelos OpenAI (Antes del apagado de `gpt-4o-mini` el 14 ene 2027)
+- **Reportes Inteligentes 360° (`/api/reports/intelligence`) → `gpt-6.1-terra`** (configurable vía `OPENAI_REPORT_MODEL`, con fallback automático a `gpt-6-luna` y síntesis determinística BI): mayor precisión analítica y redacción ejecutiva en español, usando `forceReasoning: true` y `reasoningEffort: 'low'` sin `temperature` conforme a las reglas de la API GPT-6.
+- **Ágora Copilot Chat (`/api/chat`) → `gpt-6-luna`** (configurable vía `OPENAI_CHAT_MODEL`): reemplazo oficial directo de `gpt-4o-mini`, 33% más económico y con ventana de contexto de 1M tokens.
+
+### 📄 Pulido Editorial, Terminológico y Visual de Reportes 360° (Feedback Completo LexLatin)
+- **Rango Histórico Exacto (`20XX–2026`)**: la tarjeta *Track Record Histórico* ahora calcula y muestra el año inicial y final real de las operaciones verificadas de la firma en Ágora (PDF, UI y Excel).
+- **Unificación Terminológica Completa**:
+  - Se unificó **"Áreas Transaccionales"** (`Consolidado (3 Áreas Transaccionales)`, `M&A`, `Financiamientos`, `Emisiones`) eliminando referencias ambiguas a *"Servicios"* en selector, matriz KPI, rankings, tablas y narrativa IA.
+  - Se reemplazó **"Monto Público / Ticket Promedio (Público)"** por **"Monto Acumulado (Divulgado)"** y **"Ticket Promedio (Divulgado)"** para evitar cualquier confusión con *sector público / gobierno*.
+- **Distinción Clara entre Dato Verificado vs. Recomendación Estratégica IA**: subtítulos explícitos en *Oportunidades Comerciales (White-Space BD)*, *Hoja de Ruta — Próximo Trimestre* y *Posicionamiento Frente a Competidores*, más reglas estrictas en prompt para especificar a qué área(s) aplica cada hallazgo.
+- **Corrección de Superposición en Gráficos SVG (Página 3) + Guía de Lectura**: se movió la leyenda (`Mercado Total` / `Firma Evaluada`) a su propia línea debajo del título para eliminar el solapamiento en gráficos angostos (4 Semestres y 3 Años) y se añadió guía explicativa de lectura.
+- **Alcance Explícito en Rankings Consolidados y Tabla de Sedes**: *Top 10 Firmas Prime* y *Firmas Emergentes* aclaran en título y subtítulo que resumen las 3 áreas transaccionales combinadas (referenciando Págs. 2 y 5 para el desglose por área), y *Desempeño por Sede* especifica que contabiliza únicamente las operaciones dentro de la jurisdicción benchmark.
+
+---
+
 ## [5.12.1] — 2026-12-28 🎯 Desglose Ejecutivo por Área (Monto, Ranking y Ticket Promedio) y Consistencia Sede-Jurisdicción
 
 ### 📊 Mejoras en Reportes Inteligentes 360° (Feedback Directo del Equipo LexLatin)

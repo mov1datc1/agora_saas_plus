@@ -289,8 +289,8 @@ export async function POST(req: Request) {
       lawyers: { select: { lawyer: { select: { name: true } } } },
     } as const
 
-    // 3. Execute parallel Prisma queries: market transactions + target firm transactions + historical count
-    const [marketRawTxs, firmRawTxs, totalHistoricalFirmDeals] = await Promise.all([
+    // 3. Execute parallel Prisma queries: market transactions + target firm transactions + historical date range
+    const [marketRawTxs, firmRawTxs, historicalFirmTxDates] = await Promise.all([
       prisma.transaction.findMany({
         where: {
           type: typeFilter,
@@ -307,13 +307,26 @@ export async function POST(req: Request) {
         },
         select: txSelect
       }),
-      prisma.transaction.count({
+      prisma.transaction.findMany({
         where: {
           type: { in: [...ALLOWED_TYPES] },
           advisors: { some: { firmId: { in: Array.from(targetFirmIdSet) } } },
-        }
+        },
+        select: { dateClosed: true, dateAnnounced: true }
       })
     ])
+
+    const totalHistoricalFirmDeals = historicalFirmTxDates.length
+    let historicalStartYear: number | null = null
+    let historicalEndYear: number | null = null
+    for (const row of historicalFirmTxDates) {
+      const eff = getEffectiveDate(row)
+      if (!eff) continue
+      const yr = eff.getUTCFullYear()
+      if (yr < 1990 || yr > 2100) continue
+      if (historicalStartYear === null || yr < historicalStartYear) historicalStartYear = yr
+      if (historicalEndYear === null || yr > historicalEndYear) historicalEndYear = yr
+    }
 
     // Helper: filter by selected period
     const inPeriod = (tx: any) => {
@@ -673,7 +686,7 @@ export async function POST(req: Request) {
     }
 
     const kpiMatrix: KpiMatrixRow[] = [
-      buildKpiMatrixRow('Agregado (3 Servicios)', marketPeriodTxs),
+      buildKpiMatrixRow('Consolidado (3 Áreas Transaccionales)', marketPeriodTxs),
       buildKpiMatrixRow('M&A / Adquisiciones', marketPeriodTxs.filter(t => t.type === 'M&A')),
       buildKpiMatrixRow('Financiamientos', marketPeriodTxs.filter(t => t.type === 'Financiamientos')),
       buildKpiMatrixRow('Emisiones / Capital Markets', marketPeriodTxs.filter(t => t.type === 'Emisiones')),
@@ -998,7 +1011,7 @@ export async function POST(req: Request) {
       .slice(0, 5)
       .map(tx => mapEmblematic(tx, firmFocusIds.has(tx.id)))
 
-    // 13. Executive AI Insights (OpenAI gpt-4o-mini with deterministic high-precision fallback)
+    // 13. Executive AI Insights (OpenAI GPT-6.1 Terra with GPT-6 Luna & deterministic fallback)
     const strongestService = [...serviceMix].sort((a, b) => b.firmDeals - a.firmDeals || b.firmValue - a.firmValue)[0]
     const topFirmInd = [...topIndustries].sort((a, b) => (b.firmDealsInItem || 0) - (a.firmDealsInItem || 0))[0]
     const untargetedBanks = topFinancialEntities.filter(f => !f.workedWithFirm).slice(0, 3)
@@ -1006,7 +1019,10 @@ export async function POST(req: Request) {
     const jurisdictionLabel = isLatamWide ? 'Toda Latinoamérica' : jurisdiction
     const scopeLabel = serviceFilter === 'Todas'
       ? 'las 3 áreas transaccionales combinadas (M&A, Financiamientos y Emisiones)'
-      : `el área de ${serviceFilter}`
+      : `el área transaccional de ${serviceFilter}`
+    const historicalRangeLabel = historicalStartYear && historicalEndYear
+      ? `${historicalStartYear}–${historicalEndYear}`
+      : 'histórico Ágora'
 
     const activeServiceMix = serviceMix.filter(s => s.firmDeals > 0)
     const perAreaSummaryText = activeServiceMix.length > 0
@@ -1018,124 +1034,141 @@ export async function POST(req: Request) {
     const deterministicInsights: AiExecutiveInsights = {
       source: 'deterministic',
       headline: rankByDeals
-        ? `${targetDisplayKey} ocupa la posición #${rankByDeals} en volumen${rankByValue ? ` (#${rankByValue} en monto)` : ''} en ${jurisdictionLabel} con ${firmDeals} operaciones (${marketShareDealsPct}%) y ${formatUsdCompact(firmValue)} asesorados.`
+        ? `${targetDisplayKey} ocupa la posición #${rankByDeals} en volumen consolidado${rankByValue ? ` (#${rankByValue} en monto divulgado)` : ''} en ${jurisdictionLabel} con ${firmDeals} operaciones (${marketShareDealsPct}%) y ${formatUsdCompact(firmValue)} asesorados.`
         : `Radiografía estratégica de ${targetDisplayKey} frente al mercado transaccional de ${jurisdictionLabel} (${marketDeals} operaciones).`,
       resumenEjecutivo: [
-        `Durante el periodo analizado (${periodLabel}), considerando ${scopeLabel}, el mercado de ${jurisdictionLabel} registró ${marketDeals} operaciones por un monto público acumulado de ${formatUsdCompact(marketValue)} (ticket promedio de ${formatUsdCompact(marketAvgTicket)}). En este universo, ${targetDisplayKey} asesoró ${firmDeals} transacciones (${firmPublicDeals} públicas y ${firmConfidentialDeals} confidenciales) por ${formatUsdCompact(firmValue)}, logrando una cuota global de ${marketShareDealsPct}% en volumen y ${marketShareValuePct}% en valor.`,
-        `Desglose por área de práctica de ${targetDisplayKey}: ${perAreaSummaryText}. La concentración del segmento Prime (Top 10 firmas) representa el ${kpiMatrix[0]?.primeConcentrationPct || 0}% de las operaciones en ${jurisdictionLabel}, mientras la firma mantiene un alcance cross-border del ${firmCrossBorderPct}%.`
+        `Durante el periodo analizado (${periodLabel}), considerando ${scopeLabel}, el mercado de ${jurisdictionLabel} registró ${marketDeals} operaciones por un monto acumulado divulgado de ${formatUsdCompact(marketValue)} (ticket promedio de ${formatUsdCompact(marketAvgTicket)}). En este universo, ${targetDisplayKey} asesoró ${firmDeals} transacciones (${firmPublicDeals} con monto divulgado y ${firmConfidentialDeals} confidenciales) por ${formatUsdCompact(firmValue)}, logrando una cuota global de ${marketShareDealsPct}% en volumen y ${marketShareValuePct}% en valor.`,
+        `Desglose por área transaccional de ${targetDisplayKey}: ${perAreaSummaryText}. La concentración del segmento Prime (Top 10 firmas) representa el ${kpiMatrix[0]?.primeConcentrationPct || 0}% de las operaciones en ${jurisdictionLabel}, mientras la firma mantiene un alcance cross-border del ${firmCrossBorderPct}%.`
       ],
       fortalezasCompetitivas: [
         strongestService && strongestService.firmDeals > 0
           ? `Principal motor en ${strongestService.service}: ${strongestService.firmDeals} operaciones por ${formatUsdCompact(strongestService.firmValue)} (${strongestService.firmMarketShareDealsPct}% de cuota en el área, Ranking ${strongestService.firmRankByDeals ? `#${strongestService.firmRankByDeals} en volumen` : 'N/D'}${strongestService.firmRankByValue ? ` y #${strongestService.firmRankByValue} en monto` : ''}, ticket promedio ${formatUsdCompact(strongestService.firmAvgTicket)}).`
-          : `Track record histórico consolidado de ${totalHistoricalFirmDeals} transacciones verificadas en Ágora LexLatin.`,
+          : `Track record histórico consolidado de ${totalHistoricalFirmDeals} transacciones verificadas en Ágora LexLatin (${historicalRangeLabel}).`,
         topFirmInd && (topFirmInd.firmDealsInItem || 0) > 0
           ? `Tracción sectorial comprobada en ${topFirmInd.name}, donde ${targetDisplayKey} asesoró ${topFirmInd.firmDealsInItem} de ${topFirmInd.dealsCurrent} transacciones (${topFirmInd.firmSharePct}% de cuota sectorial).`
-          : `Ticket promedio público global de ${formatUsdCompact(firmAvgTicket)} frente a la media de ${formatUsdCompact(marketAvgTicket)} en ${jurisdictionLabel}.`,
+          : `Ticket promedio divulgado global de ${formatUsdCompact(firmAvgTicket)} frente a la media de ${formatUsdCompact(marketAvgTicket)} en ${jurisdictionLabel}.`,
         crossBorderCorridors.length > 0
           ? `Capacidad transfronteriza activa (${firmCrossBorderPct}% de operaciones cross-border), liderada por el corredor con ${crossBorderCorridors[0].country} (${crossBorderCorridors[0].deals} operaciones).`
-          : `Base sólida de ${totalHistoricalFirmDeals} transacciones históricas documentadas en Ágora LexLatin.`
+          : `Base sólida de ${totalHistoricalFirmDeals} transacciones históricas documentadas en Ágora LexLatin (${historicalRangeLabel}).`
       ],
       oportunidadesComerciales: [
         whiteSpaceIndustries.length > 0
-          ? `Espacios blancos sectoriales (White-Space): ${whiteSpaceIndustries.slice(0, 3).map(w => `${w.name} (${w.dealsCurrent} ops / ${formatUsdCompact(w.valueCurrent)})`).join(', ')} concentran fuerte actividad sin presencia actual de la firma.`
+          ? `Espacios blancos sectoriales (M&A, Financiamientos y Emisiones): ${whiteSpaceIndustries.slice(0, 3).map(w => `${w.name} (${w.dealsCurrent} ops / ${formatUsdCompact(w.valueCurrent)})`).join(', ')} concentran fuerte actividad sin presencia actual de la firma.`
           : `Profundizar cuota en las industrias líderes (${topIndustries.slice(0, 2).map(i => i.name).join(' y ')}) donde el mercado concentra la mayor liquidez.`,
         untargetedBanks.length > 0
-          ? `Entidades financieras objetivo (sin mandatos registrados en el periodo): ${untargetedBanks.map(b => `${b.name} (${b.dealsCurrent} ops)`).join(', ')} — alto potencial para pitches de Financiamientos y Emisiones.`
-          : `Fortalecer relaciones recurrentes con la banca de inversión líder activa en ${jurisdictionLabel}.`,
+          ? `Entidades financieras objetivo para Financiamientos y Emisiones (sin mandatos registrados en el periodo): ${untargetedBanks.map(b => `${b.name} (${b.dealsCurrent} ops)`).join(', ')}.`
+          : `Fortalecer relaciones recurrentes con la banca de inversión líder activa en Financiamientos y Emisiones en ${jurisdictionLabel}.`,
         untargetedCorps.length > 0
-          ? `Corporativos emisores/adquirentes de alta recurrencia sin cobertura actual: ${untargetedCorps.map(c => `${c.name} (${c.dealsCurrent} ops)`).join(', ')}.`
-          : `Expandir participación en áreas con menor cuota relativa según el desglose por práctica.`
+          ? `Corporativos emisores y adquirentes objetivo para M&A y Emisiones sin cobertura actual: ${untargetedCorps.map(c => `${c.name} (${c.dealsCurrent} ops)`).join(', ')}.`
+          : `Expandir participación en áreas transaccionales con menor cuota relativa según el desglose por práctica.`
       ],
-      posicionamientoCompetitivo: `Ubicada en el segmento ${tierLabel}${rankByDeals ? ` (#${rankByDeals} en volumen global${rankByValue ? `, #${rankByValue} en valor` : ''})` : ''}, compitiendo directamente con ${topPrimeFirms.filter(f => !f.isTargetFirm).slice(0, 3).map(f => `${f.name} (${f.dealsCurrent} ops / ${formatUsdCompact(f.valueCurrent)})`).join(', ')}.`,
-      perspectivaProximoTrimestre: `Priorizar iniciativas de Business Development en los sectores white-space identificados y estructurar propuestas de valor dirigidas a las entidades financieras con mayor dinamismo en ${jurisdictionLabel}, apalancando el track record de los casos emblemáticos del periodo.`
+      posicionamientoCompetitivo: `En el ranking consolidado (${scopeLabel}), ${targetDisplayKey} se ubica en el segmento ${tierLabel}${rankByDeals ? ` (#${rankByDeals} en volumen${rankByValue ? `, #${rankByValue} en monto divulgado` : ''})` : ''}, compitiendo frente a ${topPrimeFirms.filter(f => !f.isTargetFirm).slice(0, 3).map(f => `${f.name} (${f.dealsCurrent} ops / ${formatUsdCompact(f.valueCurrent)})`).join(', ')}.${strongestService && strongestService.firmDeals > 0 ? ` Por área específica, destaca en ${strongestService.service} (${strongestService.firmRankByDeals ? `#${strongestService.firmRankByDeals} Vol` : 'actividad activa'}).` : ''}`,
+      perspectivaProximoTrimestre: `Recomendación estratégica BD: priorizar acercamientos comerciales en los sectores white-space identificados y estructurar propuestas de valor dirigidas a las entidades financieras y corporativos activos en ${jurisdictionLabel}, apalancando el track record de los casos emblemáticos del periodo.`
     }
 
     let aiInsights: AiExecutiveInsights = deterministicInsights
 
     if (includeAiInsights && process.env.OPENAI_API_KEY) {
-      try {
-        const dataBrief = {
-          firmaEvaluada: targetDisplayKey,
-          marcaBase: firmBaseName.trim(),
-          sedesIncluidas: matchingFirms.map(f => f.name),
-          todasLasSedesIncluidas: allSedesIncluded,
-          jurisdiccionBenchmark: jurisdictionLabel,
-          alcanceAreas: scopeLabel,
-          periodo: periodLabel,
-          scorecardGlobal: {
-            firmDeals, firmPublicDeals, firmConfidentialDeals,
-            firmValue: formatUsdCompact(firmValue), firmAvgTicket: formatUsdCompact(firmAvgTicket),
-            marketDeals, marketValue: formatUsdCompact(marketValue), marketAvgTicket: formatUsdCompact(marketAvgTicket),
-            marketShareDealsPct, marketShareValuePct, rankByDeals, rankByValue,
-            totalFirmasActivasMercado: rankedFirmsAll.length, tierLabel, yoyDealsDeltaPct, firmCrossBorderPct
-          },
-          desglosePorArea: serviceMix.map(s => ({
-            area: s.service,
-            firmDeals: s.firmDeals,
-            firmPublicDeals: s.firmPublicDeals,
-            firmConfidentialDeals: s.firmConfidentialDeals,
-            firmValue: formatUsdCompact(s.firmValue),
-            firmAvgTicket: formatUsdCompact(s.firmAvgTicket),
-            marketDeals: s.marketDeals,
-            marketValue: formatUsdCompact(s.marketValue),
-            marketAvgTicket: formatUsdCompact(s.marketAvgTicket),
-            cuotaVolumenPct: s.firmMarketShareDealsPct,
-            cuotaValorPct: s.firmMarketShareValuePct,
-            rankingVolumenArea: s.firmRankByDeals,
-            rankingMontoArea: s.firmRankByValue,
-            firmasActivasEnArea: s.activeFirmsInService,
-          })),
-          primeConcentrationPct: kpiMatrix[0]?.primeConcentrationPct,
-          topCompetitors: topPrimeFirms.slice(0, 6).map(f => ({ name: f.name, deals: f.dealsCurrent, val: formatUsdCompact(f.valueCurrent), isTarget: f.isTargetFirm })),
-          topIndustries: topIndustries.slice(0, 6).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, firmDeals: i.firmDealsInItem, val: formatUsdCompact(i.valueCurrent) })),
-          whiteSpaceIndustries: whiteSpaceIndustries.slice(0, 4).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, val: formatUsdCompact(i.valueCurrent) })),
-          untargetedBanks: untargetedBanks.map(b => ({ name: b.name, deals: b.dealsCurrent, val: formatUsdCompact(b.valueCurrent) })),
-          untargetedCorps: untargetedCorps.map(c => ({ name: c.name, deals: c.dealsCurrent, val: formatUsdCompact(c.valueCurrent) })),
-          topCorridors: crossBorderCorridors.slice(0, 4),
-          topEmblematicFirmDeal: emblematicFirmDeals[0]?.title || null,
-        }
+      const dataBrief = {
+        firmaEvaluada: targetDisplayKey,
+        marcaBase: firmBaseName.trim(),
+        sedesIncluidas: matchingFirms.map(f => f.name),
+        todasLasSedesIncluidas: allSedesIncluded,
+        jurisdiccionBenchmark: jurisdictionLabel,
+        alcanceAreasTransaccionales: scopeLabel,
+        periodo: periodLabel,
+        rangoHistoricoAgora: historicalRangeLabel,
+        scorecardConsolidado: {
+          firmDeals, firmDisclosedValueDeals: firmPublicDeals, firmConfidentialDeals,
+          firmValue: formatUsdCompact(firmValue), firmAvgTicket: formatUsdCompact(firmAvgTicket),
+          marketDeals, marketValue: formatUsdCompact(marketValue), marketAvgTicket: formatUsdCompact(marketAvgTicket),
+          marketShareDealsPct, marketShareValuePct, rankByDeals, rankByValue,
+          totalFirmasActivasMercado: rankedFirmsAll.length, tierLabel, yoyDealsDeltaPct, firmCrossBorderPct
+        },
+        desglosePorAreaTransaccional: serviceMix.map(s => ({
+          area: s.service,
+          firmDeals: s.firmDeals,
+          firmDisclosedValueDeals: s.firmPublicDeals,
+          firmConfidentialDeals: s.firmConfidentialDeals,
+          firmValue: formatUsdCompact(s.firmValue),
+          firmAvgTicket: formatUsdCompact(s.firmAvgTicket),
+          marketDeals: s.marketDeals,
+          marketValue: formatUsdCompact(s.marketValue),
+          marketAvgTicket: formatUsdCompact(s.marketAvgTicket),
+          cuotaVolumenPct: s.firmMarketShareDealsPct,
+          cuotaValorPct: s.firmMarketShareValuePct,
+          rankingVolumenArea: s.firmRankByDeals,
+          rankingMontoArea: s.firmRankByValue,
+          firmasActivasEnArea: s.activeFirmsInService,
+        })),
+        primeConcentrationPct: kpiMatrix[0]?.primeConcentrationPct,
+        topCompetitorsConsolidado: topPrimeFirms.slice(0, 6).map(f => ({ name: f.name, deals: f.dealsCurrent, val: formatUsdCompact(f.valueCurrent), isTarget: f.isTargetFirm })),
+        topIndustries: topIndustries.slice(0, 6).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, firmDeals: i.firmDealsInItem, val: formatUsdCompact(i.valueCurrent) })),
+        whiteSpaceIndustries: whiteSpaceIndustries.slice(0, 4).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, val: formatUsdCompact(i.valueCurrent) })),
+        untargetedBanks: untargetedBanks.map(b => ({ name: b.name, deals: b.dealsCurrent, val: formatUsdCompact(b.valueCurrent) })),
+        untargetedCorps: untargetedCorps.map(c => ({ name: c.name, deals: c.dealsCurrent, val: formatUsdCompact(c.valueCurrent) })),
+        topCorridors: crossBorderCorridors.slice(0, 4),
+        topEmblematicFirmDeal: emblematicFirmDeals[0]?.title || null,
+      }
 
-        const { text } = await generateText({
-          model: openai('gpt-4o-mini'),
-          temperature: 0.25,
-          prompt: `Eres el Director de Inteligencia de Mercado Legal de LexLatin / Ágora Plus, preparando un informe estratégico de consultoría (nivel McKinsey/Chambers) para el Comité de Dirección y Socios de "${targetDisplayKey}".
+      const aiPrompt = `Eres el Director de Inteligencia de Mercado Legal de LexLatin / Ágora Plus, preparando un informe estratégico de consultoría (nivel McKinsey/Chambers) para el Comité de Dirección y Socios de "${targetDisplayKey}".
 
-REGLAS ESTRICTAS DE PRECISIÓN Y CLARIDAD:
-1. Usa EXCLUSIVAMENTE los datos reales del JSON (NUNCA inventes cifras, rankings ni empresas, y NUNCA contradigas los números del scorecardGlobal ni de desglosePorArea).
-2. En el Párrafo 1 del resumenEjecutivo DEBES dejar explícito el alcance del reporte (${scopeLabel}) y reportar las cifras globales exactas de "${targetDisplayKey}" (operaciones, monto acumulado y cuota en ${jurisdictionLabel}).
-3. En el Párrafo 2 del resumenEjecutivo DEBES resumir el desempeño desglosado por cada área con actividad en "desglosePorArea" (citando monto acumulado, posición en ranking del área y ticket promedio), para que el lector nunca confunda si el reporte analiza una sola área o las 3 combinadas.
-4. Si existe una brecha notable entre el ranking por volumen y el ranking por monto (o frente a un competidor con mayor monto), explícala objetivamente citando operaciones confidenciales o ticket promedio por área.
-5. Nunca afirmes que la firma "lidera el mercado" si su rankByDeals no es #1.
+REGLAS ESTRICTAS DE PRECISIÓN, TERMINOLOGÍA Y CLARIDAD:
+1. Usa EXCLUSIVAMENTE los datos reales del JSON (NUNCA inventes cifras, rankings ni empresas, y NUNCA contradigas scorecardConsolidado ni desglosePorAreaTransaccional).
+2. Terminología unificada obligatoria: usa siempre "áreas transaccionales" (M&A, Financiamientos y Emisiones) y "monto divulgado" (NUNCA digas "monto público" porque se confunde con sector público/gobierno).
+3. En el Párrafo 1 del resumenEjecutivo DEBES dejar explícito el alcance del reporte (${scopeLabel}) y reportar las cifras consolidadas exactas de "${targetDisplayKey}" en ${jurisdictionLabel}.
+4. En el Párrafo 2 del resumenEjecutivo DEBES resumir el desempeño desglosado por cada área transaccional activa (citando monto acumulado, posición en ranking del área y ticket promedio), dejando cristalino que el reporte abarca las 3 áreas combinadas (o el área filtrada).
+5. En "oportunidadesComerciales" (recomendaciones estratégicas de Business Development basadas en huecos de mercado) DEBES especificar explícitamente a qué área(s) transaccional(es) aplica cada oportunidad (ej. M&A, Financiamientos, Emisiones o las 3 áreas).
+6. En "posicionamientoCompetitivo" DEBES separar claramente la posición en el ranking consolidado (${scopeLabel}) del posicionamiento por área específica (NUNCA mezcles Financiamientos con operaciones consolidadas sin aclararlo).
+7. Nunca afirmes que la firma "lidera el mercado" si su rankByDeals no es #1.
 
 Responde ÚNICAMENTE con un JSON válido (sin markdown ni bloques de código) con esta estructura exacta:
 {
-  "headline": "Titular ejecutivo preciso de 1 línea con la posición exacta, volumen y monto de ${targetDisplayKey} en ${jurisdictionLabel}",
-  "resumenEjecutivo": ["Párrafo 1 (50-70 palabras): alcance exacto (${scopeLabel}), desempeño global de la firma vs mercado y cuota", "Párrafo 2 (50-75 palabras): desglose claro por áreas activas (M&A, Financiamientos, Emisiones) indicando monto, posición por área y ticket promedio"],
-  "fortalezasCompetitivas": ["Fortaleza 1 citando área exacta, ranking de área, monto o ticket promedio", "Fortaleza 2 con cifra exacta", "Fortaleza 3 con cifra exacta"],
-  "oportunidadesComerciales": ["Oportunidad White-Space 1 citando industrias/cifras", "Oportunidad 2 citando entidades financieras objetivo", "Oportunidad 3 citando empresas corporativas o área con menor cuota"],
-  "posicionamientoCompetitivo": "Análisis conciso (45-60 palabras) frente a competidores directos del Top 10 contrastando volumen y monto",
+  "headline": "Titular ejecutivo preciso de 1 línea con la posición exacta, volumen y monto divulgado de ${targetDisplayKey} en ${jurisdictionLabel}",
+  "resumenEjecutivo": ["Párrafo 1 (50-70 palabras): alcance exacto (${scopeLabel}), desempeño consolidado de la firma vs mercado y cuota", "Párrafo 2 (55-75 palabras): desglose claro por áreas transaccionales activas (M&A, Financiamientos, Emisiones) indicando monto acumulado, posición por área y ticket promedio"],
+  "fortalezasCompetitivas": ["Fortaleza 1 citando área transaccional exacta, ranking de área, monto o ticket promedio", "Fortaleza 2 con cifra exacta", "Fortaleza 3 con cifra exacta"],
+  "oportunidadesComerciales": ["Recomendación BD 1 citando industrias white-space, cifras y áreas transaccionales aplicables", "Recomendación BD 2 citando entidades financieras objetivo (Financiamientos/Emisiones)", "Recomendación BD 3 citando corporativos objetivo o área transaccional con mayor potencial de crecimiento"],
+  "posicionamientoCompetitivo": "Análisis conciso (45-60 palabras) diferenciando claramente el ranking consolidado frente al Top 10 vs. el liderazgo por área transaccional específica",
   "perspectivaProximoTrimestre": "Recomendación táctica accionable para el próximo trimestre (40-55 palabras) para el equipo de Business Development"
 }
 
 DATOS REALES DE ÁGORA:
 ${JSON.stringify(dataBrief)}`
-        })
 
-        const cleanedJson = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
-        const parsed = JSON.parse(cleanedJson)
-        if (parsed?.headline && Array.isArray(parsed?.resumenEjecutivo) && Array.isArray(parsed?.oportunidadesComerciales)) {
-          aiInsights = {
-            source: 'openai',
-            headline: parsed.headline,
-            resumenEjecutivo: parsed.resumenEjecutivo,
-            fortalezasCompetitivas: parsed.fortalezasCompetitivas || deterministicInsights.fortalezasCompetitivas,
-            oportunidadesComerciales: parsed.oportunidadesComerciales,
-            posicionamientoCompetitivo: parsed.posicionamientoCompetitivo || deterministicInsights.posicionamientoCompetitivo,
-            perspectivaProximoTrimestre: parsed.perspectivaProximoTrimestre || deterministicInsights.perspectivaProximoTrimestre,
+      const candidateModels = [...new Set([
+        process.env.OPENAI_REPORT_MODEL || 'gpt-6.1-terra',
+        'gpt-6-luna',
+      ])]
+
+      for (const modelId of candidateModels) {
+        try {
+          const isReasoning = /^(gpt-6|gpt-5|o[134])/.test(modelId)
+          const { text } = await generateText({
+            model: openai(modelId),
+            ...(isReasoning
+              ? { providerOptions: { openai: { forceReasoning: true, reasoningEffort: 'low' } } }
+              : { temperature: 0.25 }),
+            prompt: aiPrompt,
+          })
+
+          const cleanedJson = text.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim()
+          const parsed = JSON.parse(cleanedJson)
+          if (parsed?.headline && Array.isArray(parsed?.resumenEjecutivo) && Array.isArray(parsed?.oportunidadesComerciales)) {
+            aiInsights = {
+              source: 'openai',
+              modelUsed: modelId,
+              headline: parsed.headline,
+              resumenEjecutivo: parsed.resumenEjecutivo,
+              fortalezasCompetitivas: parsed.fortalezasCompetitivas || deterministicInsights.fortalezasCompetitivas,
+              oportunidadesComerciales: parsed.oportunidadesComerciales,
+              posicionamientoCompetitivo: parsed.posicionamientoCompetitivo || deterministicInsights.posicionamientoCompetitivo,
+              perspectivaProximoTrimestre: parsed.perspectivaProximoTrimestre || deterministicInsights.perspectivaProximoTrimestre,
+            }
+            break
           }
+        } catch (aiErr) {
+          console.warn(`[REPORT_AI_FALLBACK:${modelId}]`, aiErr)
         }
-      } catch (aiErr) {
-        console.warn('[REPORT_AI_FALLBACK]', aiErr)
       }
     }
 
@@ -1178,6 +1211,8 @@ ${JSON.stringify(dataBrief)}`
         yoyDealsDeltaPct,
         yoyValueDeltaPct,
         totalHistoricalFirmDeals,
+        historicalStartYear,
+        historicalEndYear,
       },
       aiInsights,
       timeSeries: {

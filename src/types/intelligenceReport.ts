@@ -148,6 +148,7 @@ export interface EmblematicDealRow {
 
 export interface AiExecutiveInsights {
   source: 'openai' | 'deterministic'
+  modelUsed?: string
   headline: string
   resumenEjecutivo: string[]
   fortalezasCompetitivas: string[]
@@ -193,6 +194,8 @@ export interface IntelligenceReportData {
     yoyDealsDeltaPct: number | null
     yoyValueDeltaPct: number | null
     totalHistoricalFirmDeals: number
+    historicalStartYear: number | null
+    historicalEndYear: number | null
   }
   aiInsights: AiExecutiveInsights
   timeSeries: {

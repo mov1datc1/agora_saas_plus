@@ -466,10 +466,10 @@ export default function IntelligenceReportStudio() {
                   </div>
                 </div>
 
-                {/* Service Filter */}
+                {/* Transactional Area Filter */}
                 <div className="md:col-span-3">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
-                    3. Alcance de Servicio
+                    3. Área Transaccional
                   </label>
                   <div className="relative">
                     <Layers className="w-4 h-4 text-brand absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -479,7 +479,7 @@ export default function IntelligenceReportStudio() {
                       className="w-full rounded-xl border border-border bg-background pl-10 pr-4 py-2.5 text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand/40"
                     >
                       {SERVICE_OPTIONS.map(s => (
-                        <option key={s} value={s}>{s === 'Todas' ? 'Agregado (3 Servicios)' : s}</option>
+                        <option key={s} value={s}>{s === 'Todas' ? 'Consolidado (3 Áreas Transaccionales)' : s}</option>
                       ))}
                     </select>
                   </div>
@@ -729,12 +729,16 @@ export default function IntelligenceReportStudio() {
             {/* 6 KPI Tiles */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mt-5">
               {[
-                { lbl: 'Operaciones Firma', val: String(report.scorecard.firmDeals), sub: `Cuota ${report.scorecard.marketShareDealsPct}% (Mkt: ${report.scorecard.marketDeals})`, accent: true },
-                { lbl: 'Monto Público', val: fmtUsd(report.scorecard.firmValue), sub: `${report.scorecard.marketShareValuePct}% de ${fmtUsd(report.scorecard.marketValue)}` },
-                { lbl: 'Ranking Volumen', val: report.scorecard.rankByDeals ? `#${report.scorecard.rankByDeals}` : '—', sub: `Valor: ${report.scorecard.rankByValue ? `#${report.scorecard.rankByValue}` : '—'} · YoY ${fmtDelta(report.scorecard.yoyDealsDeltaPct)}` },
+                { lbl: `Ops (${report.meta.serviceFilter === 'Todas' ? '3 Áreas' : report.meta.serviceFilter})`, val: String(report.scorecard.firmDeals), sub: `Cuota ${report.scorecard.marketShareDealsPct}% (Mkt: ${report.scorecard.marketDeals})`, accent: true },
+                { lbl: 'Monto Divulgado', val: fmtUsd(report.scorecard.firmValue), sub: `${report.scorecard.marketShareValuePct}% de ${fmtUsd(report.scorecard.marketValue)}` },
+                { lbl: 'Ranking Consolidado', val: report.scorecard.rankByDeals ? `#${report.scorecard.rankByDeals}` : '—', sub: `Monto: ${report.scorecard.rankByValue ? `#${report.scorecard.rankByValue}` : '—'} · YoY ${fmtDelta(report.scorecard.yoyDealsDeltaPct)}` },
                 { lbl: 'Ticket Promedio', val: fmtUsd(report.scorecard.firmAvgTicket), sub: `Mercado: ${fmtUsd(report.scorecard.marketAvgTicket)}` },
                 { lbl: 'Cross-Border', val: `${report.scorecard.firmCrossBorderPct}%`, sub: `${report.scorecard.firmCrossBorderDeals} ops multijurisdicción` },
-                { lbl: 'Histórico Ágora', val: `${report.scorecard.totalHistoricalFirmDeals}`, sub: `${report.scorecard.firmPublicDeals} púb · ${report.scorecard.firmConfidentialDeals} conf` },
+                {
+                  lbl: `Histórico ${report.scorecard.historicalStartYear && report.scorecard.historicalEndYear ? `${report.scorecard.historicalStartYear}–${report.scorecard.historicalEndYear}` : 'Ágora'}`,
+                  val: `${report.scorecard.totalHistoricalFirmDeals}`,
+                  sub: `${report.scorecard.firmPublicDeals} div. · ${report.scorecard.firmConfidentialDeals} conf.`,
+                },
               ].map((k, idx) => (
                 <div
                   key={idx}
@@ -784,7 +788,7 @@ export default function IntelligenceReportStudio() {
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 pt-0.5">
-                        {s.firmPublicDeals} públicas · {s.firmConfidentialDeals} confidenciales
+                        {s.firmPublicDeals} con monto divulgado · {s.firmConfidentialDeals} confidenciales
                       </div>
                     </div>
                   </div>
@@ -801,7 +805,9 @@ export default function IntelligenceReportStudio() {
                 Diagnóstico Estratégico &amp; Recomendaciones de Business Development
               </h3>
               <span className="rounded-full bg-brand/10 text-brand px-2.5 py-0.5 text-[11px] font-bold">
-                {report.aiInsights.source === 'openai' ? 'Generado por Ágora IA' : 'Síntesis Determinística BI'}
+                {report.aiInsights.source === 'openai'
+                  ? `Generado por Ágora IA (${report.aiInsights.modelUsed || 'GPT-6'})`
+                  : 'Síntesis Determinística BI'}
               </span>
             </div>
 
@@ -817,19 +823,21 @@ export default function IntelligenceReportStudio() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/20 p-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-2.5 flex items-center gap-1.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-0.5 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4" />
                   Fortalezas Competitivas Comprobadas
                 </h4>
+                <p className="text-[11px] text-muted-foreground mb-2.5">Respaldadas por operaciones verificadas de Ágora.</p>
                 <ul className="space-y-2 text-sm text-foreground/85 list-disc pl-4">
                   {report.aiInsights.fortalezasCompetitivas.map((item, i) => <li key={i}>{item}</li>)}
                 </ul>
               </div>
               <div className="rounded-xl bg-amber-500/5 border border-amber-500/25 p-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-2.5 flex items-center gap-1.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700 mb-0.5 flex items-center gap-1.5">
                   <Target className="w-4 h-4" />
-                  Oportunidades Comerciales (White-Space)
+                  Oportunidades Comerciales (White-Space BD)
                 </h4>
+                <p className="text-[11px] text-muted-foreground mb-2.5">Recomendación estratégica IA basada en huecos de cobertura en {report.meta.serviceFilter === 'Todas' ? 'las 3 áreas transaccionales' : report.meta.serviceFilter}.</p>
                 <ul className="space-y-2 text-sm text-foreground/85 list-disc pl-4">
                   {report.aiInsights.oportunidadesComerciales.map((item, i) => <li key={i}>{item}</li>)}
                 </ul>
@@ -838,11 +846,13 @@ export default function IntelligenceReportStudio() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-xl bg-muted/30 border border-border p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">Posicionamiento Competitivo</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Posicionamiento Competitivo</div>
+                <div className="text-[11px] text-muted-foreground mb-1.5">Contraste consolidado (3 áreas) y por área específica.</div>
                 <p className="text-sm text-foreground/85">{report.aiInsights.posicionamientoCompetitivo}</p>
               </div>
               <div className="rounded-xl bg-muted/30 border border-border p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1">Perspectiva Próximo Trimestre</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Hoja de Ruta — Próximo Trimestre</div>
+                <div className="text-[11px] text-muted-foreground mb-1.5">Recomendación estratégica IA sugerida para Business Development.</div>
                 <p className="text-sm text-foreground/85">{report.aiInsights.perspectivaProximoTrimestre}</p>
               </div>
             </div>
@@ -905,7 +915,7 @@ export default function IntelligenceReportStudio() {
                 Matriz de KPIs: Firmas Prime (Top 10) vs. Otras Firmas &amp; Entidades Financieras
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Concentración competitiva por servicio transaccional en {report.meta.jurisdiction}.
+                Concentración competitiva por área transaccional (M&amp;A, Financiamientos y Emisiones) en {report.meta.jurisdiction}.
               </p>
             </div>
 
@@ -913,7 +923,7 @@ export default function IntelligenceReportStudio() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-[#0F172A] text-white text-xs">
-                    <th className="py-2.5 px-3 text-left rounded-tl-lg">Segmento / Servicio</th>
+                    <th className="py-2.5 px-3 text-left rounded-tl-lg">Área Transaccional</th>
                     <th className="py-2.5 px-3 text-right">Prime Ops</th>
                     <th className="py-2.5 px-3 text-right">Prime Monto</th>
                     <th className="py-2.5 px-3 text-right">Otras Ops</th>
@@ -941,9 +951,12 @@ export default function IntelligenceReportStudio() {
             </div>
 
             <div className="pt-2">
-              <h4 className="text-sm font-bold text-foreground mb-3">
-                Ranking Top 10 Firmas Prime — Evolución Multi-Año ({report.meta.yearsLabel.join(' · ')})
+              <h4 className="text-sm font-bold text-foreground mb-0.5">
+                Ranking Top 10 Firmas Prime — {report.meta.serviceFilter === 'Todas' ? 'Consolidado (3 Áreas Transaccionales)' : `Área: ${report.meta.serviceFilter}`} ({report.meta.yearsLabel.join(' · ')})
               </h4>
+              <p className="text-xs text-muted-foreground mb-3">
+                Resume {report.meta.serviceFilter === 'Todas' ? 'las 3 áreas transaccionales combinadas (M&A, Financiamientos y Emisiones)' : `el área de ${report.meta.serviceFilter}`} en {report.meta.jurisdiction}. El desglose individual por área se muestra arriba y en la sección siguiente.
+              </p>
               {renderRankingTable(report.topPrimeFirms, report.targetFirmRowIfOutsideTop10)}
             </div>
 
@@ -975,7 +988,7 @@ export default function IntelligenceReportStudio() {
             <div className="rounded-2xl bg-surface border border-border shadow-sm p-6">
               <h3 className="text-base font-bold text-foreground mb-4 flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-brand" />
-                Mix por Servicio Transaccional (Firma vs. Mercado)
+                Mix por Área Transaccional (Firma vs. Mercado)
               </h3>
               <div className="space-y-4">
                 {report.serviceMix.map(s => (
@@ -983,7 +996,7 @@ export default function IntelligenceReportStudio() {
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="font-bold text-foreground">{s.service}</span>
                       <span className="text-xs font-bold text-brand">
-                        {s.firmDeals} ops ({s.firmPublicDeals} púb / {s.firmConfidentialDeals} conf) · {fmtUsd(s.firmValue)}
+                        {s.firmDeals} ops ({s.firmPublicDeals} div. / {s.firmConfidentialDeals} conf.) · {fmtUsd(s.firmValue)}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-muted-foreground mb-2">
@@ -1016,10 +1029,13 @@ export default function IntelligenceReportStudio() {
             </div>
 
             <div className="rounded-2xl bg-surface border border-border shadow-sm p-6">
-              <h3 className="text-base font-bold text-foreground mb-4 flex items-center gap-2">
+              <h3 className="text-base font-bold text-foreground mb-1 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-brand" />
-                Desempeño por Sede / Oficina ({report.meta.firmBaseName})
+                Desempeño por Sede / Oficina en {report.meta.jurisdiction}
               </h3>
+              <p className="text-xs text-muted-foreground mb-4">
+                Operaciones de la(s) sede(s) seleccionada(s) contabilizadas dentro del mercado benchmark de {report.meta.jurisdiction}.
+              </p>
               {report.sedeBreakdown.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -1028,7 +1044,7 @@ export default function IntelligenceReportStudio() {
                         <th className="py-2 text-left">Sede</th>
                         <th className="py-2 text-right">Ops</th>
                         <th className="py-2 text-right">Monto</th>
-                        <th className="py-2 text-left pl-3">Servicio / Sector Líder</th>
+                        <th className="py-2 text-left pl-3">Área / Sector Líder</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/50">

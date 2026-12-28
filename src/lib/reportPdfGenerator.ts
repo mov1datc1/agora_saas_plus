@@ -28,8 +28,8 @@ function fmtDelta(v: number | null | undefined): string {
   return `${sign}${v.toFixed(1)}%`
 }
 
-function renderDualBarChartSvg(points: TimeSeriesPoint[], title: string, width = 520, height = 165): string {
-  const padL = 36, padR = 14, padT = 26, padB = 28
+function renderDualBarChartSvg(points: TimeSeriesPoint[], title: string, width = 520, height = 168): string {
+  const padL = 36, padR = 14, padT = 36, padB = 26
   const innerW = width - padL - padR
   const innerH = height - padT - padB
   const maxMarket = Math.max(...points.map(p => p.marketDeals), 1)
@@ -56,17 +56,17 @@ function renderDualBarChartSvg(points: TimeSeriesPoint[], title: string, width =
       <rect x="${(cx + 1.5).toFixed(1)}" y="${fY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(fH, p.firmDeals > 0 ? 2 : 0).toFixed(1)}" rx="2.5" fill="#E05C50"/>
       <text x="${(cx - barW / 2 - 1.5).toFixed(1)}" y="${(mY - 3).toFixed(1)}" text-anchor="middle" font-size="7.5" fill="#475569" font-weight="600">${p.marketDeals}</text>
       <text x="${(cx + barW / 2 + 1.5).toFixed(1)}" y="${(fY - 3).toFixed(1)}" text-anchor="middle" font-size="7.5" fill="#E05C50" font-weight="700">${p.firmDeals}</text>
-      <text x="${cx.toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="8" fill="#334155" font-weight="600">${esc(p.label)}</text>
+      <text x="${cx.toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="8" fill="#334155" font-weight="600">${esc(p.label)}</text>
     `
   }).join('')
 
   return `
     <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" xmlns="http://www.w3.org/2000/svg" style="display:block;">
-      <text x="${padL}" y="13" font-size="9.5" font-weight="700" fill="#0F172A">${esc(title)}</text>
-      <rect x="${width - 148}" y="5" width="8" height="8" rx="1.5" fill="#CBD5E1"/>
-      <text x="${width - 136}" y="12" font-size="8" fill="#475569">Mercado</text>
-      <rect x="${width - 82}" y="5" width="8" height="8" rx="1.5" fill="#E05C50"/>
-      <text x="${width - 70}" y="12" font-size="8" fill="#0F172A" font-weight="600">Firma</text>
+      <text x="${padL}" y="12" font-size="9.2" font-weight="700" fill="#0F172A">${esc(title)}</text>
+      <rect x="${padL}" y="18" width="7.5" height="7.5" rx="1.5" fill="#CBD5E1"/>
+      <text x="${padL + 11}" y="24.5" font-size="7.5" fill="#475569">Mercado Total</text>
+      <rect x="${padL + 78}" y="18" width="7.5" height="7.5" rx="1.5" fill="#E05C50"/>
+      <text x="${padL + 89}" y="24.5" font-size="7.5" fill="#0F172A" font-weight="600">Firma Evaluada</text>
       ${gridLines}
       ${bars}
     </svg>
@@ -171,8 +171,14 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
       ? meta.selectedSedesLabels[0]
       : `${meta.firmBaseName} (${meta.selectedSedesLabels.length} sedes)`)
   const scopeDisplay = meta.serviceFilter === 'Todas'
-    ? '3 Áreas Combinadas (M&A, Financiamientos y Emisiones)'
+    ? '3 Áreas Transaccionales (M&A, Financiamientos y Emisiones)'
+    : `Área Transaccional: ${meta.serviceFilter}`
+  const rankScopeTag = meta.serviceFilter === 'Todas'
+    ? 'Consolidado 3 Áreas Transaccionales'
     : `Área: ${meta.serviceFilter}`
+  const historicalRangeText = scorecard.historicalStartYear && scorecard.historicalEndYear
+    ? `${scorecard.historicalStartYear}–${scorecard.historicalEndYear}`
+    : 'histórico Ágora'
 
   const totalPages = 8
 
@@ -309,7 +315,8 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     .box-green { background: #F0FDF4; border-color: #BBF7D0; }
     .box-amber { background: #FFFBEB; border-color: #FDE68A; }
     .box-slate { background: #F8FAFC; border-color: #CBD5E1; }
-    .box-title { font-size: 7.6pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 5px 0; color: #0F172A; }
+    .box-title { font-size: 7.6pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 2px 0; color: #0F172A; }
+    .box-sub { font-size: 6.7pt; color: #64748B; margin: 0 0 5px 0; font-style: italic; }
     .box-green .box-title { color: #166534; }
     .box-amber .box-title { color: #92400E; }
     ul.clean-list { margin: 0; padding-left: 13px; font-size: 7.7pt; color: #1E293B; }
@@ -367,22 +374,22 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
 
       <div class="cover-kpis">
         <div class="cover-kpi">
-          <div class="cover-kpi-lbl">Operaciones Firma</div>
+          <div class="cover-kpi-lbl">Operaciones (${esc(meta.serviceFilter === 'Todas' ? '3 Áreas' : meta.serviceFilter)})</div>
           <div class="cover-kpi-val">${scorecard.firmDeals}</div>
-          <div class="cover-kpi-sub">${scorecard.marketShareDealsPct}% cuota global (${scorecard.marketDeals} mkt)</div>
+          <div class="cover-kpi-sub">${scorecard.marketShareDealsPct}% cuota consolidada (${scorecard.marketDeals} mkt)</div>
         </div>
         <div class="cover-kpi">
-          <div class="cover-kpi-lbl">Monto Acumulado</div>
+          <div class="cover-kpi-lbl">Monto Acumulado (Divulgado)</div>
           <div class="cover-kpi-val">${fmtUsd(scorecard.firmValue)}</div>
           <div class="cover-kpi-sub">${scorecard.marketShareValuePct}% del valor (${fmtUsd(scorecard.marketValue)})</div>
         </div>
         <div class="cover-kpi">
-          <div class="cover-kpi-lbl">Posición Global</div>
+          <div class="cover-kpi-lbl">Posición Consolidada</div>
           <div class="cover-kpi-val">${fmtRank(scorecard.rankByDeals)} Vol · ${fmtRank(scorecard.rankByValue)} Val</div>
           <div class="cover-kpi-sub">${esc(scorecard.tierLabel)}</div>
         </div>
         <div class="cover-kpi">
-          <div class="cover-kpi-lbl">Ticket Promedio</div>
+          <div class="cover-kpi-lbl">Ticket Promedio (Divulgado)</div>
           <div class="cover-kpi-val">${fmtUsd(scorecard.firmAvgTicket)}</div>
           <div class="cover-kpi-sub">Mercado: ${fmtUsd(scorecard.marketAvgTicket)}</div>
         </div>
@@ -414,7 +421,7 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
           <div class="cover-toc-item"><span>06</span>Entidades Financieras &amp; Empresas Clave</div>
           <div class="cover-toc-item"><span>03</span>Matriz Prime vs. Emergentes &amp; Top 10</div>
           <div class="cover-toc-item"><span>07</span>Socios Líderes, Corredores &amp; Co-Asesores</div>
-          <div class="cover-toc-item"><span>04</span>Firmas Emergentes, Mix de Servicios &amp; Sedes</div>
+          <div class="cover-toc-item"><span>04</span>Firmas Emergentes, Mix por Área Transaccional &amp; Sedes</div>
           <div class="cover-toc-item"><span>08</span>Casos Emblemáticos (Firma &amp; Mercado)</div>
         </div>
       </div>
@@ -440,22 +447,22 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
 
     <div class="kpi-grid-6">
       <div class="kpi-card accent">
-        <div class="kpi-lbl">Volumen Global (Todas las Áreas)</div>
+        <div class="kpi-lbl">Volumen Consolidado (${esc(meta.serviceFilter === 'Todas' ? 'M&A · Fin · Emi' : meta.serviceFilter)})</div>
         <div class="kpi-val">${scorecard.firmDeals} ops</div>
-        <div class="kpi-sub">${scorecard.firmPublicDeals} públicas · ${scorecard.firmConfidentialDeals} conf. · Cuota ${scorecard.marketShareDealsPct}%</div>
+        <div class="kpi-sub">${scorecard.firmPublicDeals} monto divulgado · ${scorecard.firmConfidentialDeals} conf. · Cuota ${scorecard.marketShareDealsPct}%</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-lbl">Monto Público Acumulado</div>
+        <div class="kpi-lbl">Monto Acumulado (Divulgado)</div>
         <div class="kpi-val">${fmtUsd(scorecard.firmValue)}</div>
         <div class="kpi-sub">Mercado: ${fmtUsd(scorecard.marketValue)} (${scorecard.marketShareValuePct}% cuota valor)</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-lbl">Posición Ranking Global</div>
+        <div class="kpi-lbl">Posición Ranking Consolidado</div>
         <div class="kpi-val">${fmtRank(scorecard.rankByDeals)} Vol · ${fmtRank(scorecard.rankByValue)} Val</div>
         <div class="kpi-sub">${esc(scorecard.tierLabel)} · YoY: ${fmtDelta(scorecard.yoyDealsDeltaPct)}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-lbl">Ticket Promedio Global</div>
+        <div class="kpi-lbl">Ticket Promedio (Divulgado)</div>
         <div class="kpi-val">${fmtUsd(scorecard.firmAvgTicket)}</div>
         <div class="kpi-sub">Promedio mercado: ${fmtUsd(scorecard.marketAvgTicket)}</div>
       </div>
@@ -465,9 +472,9 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
         <div class="kpi-sub">${scorecard.firmCrossBorderDeals} operaciones multijurisdiccionales</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-lbl">Track Record Histórico</div>
+        <div class="kpi-lbl">Track Record Histórico (${esc(historicalRangeText)})</div>
         <div class="kpi-val">${scorecard.totalHistoricalFirmDeals} ops</div>
-        <div class="kpi-sub">Operaciones verificadas en histórico Ágora</div>
+        <div class="kpi-sub">Operaciones verificadas en histórico Ágora (${esc(historicalRangeText)})</div>
       </div>
     </div>
 
@@ -475,8 +482,8 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     <table class="compact-tbl">
       <thead>
         <tr>
-          <th>Área de Práctica</th>
-          <th class="num">Ops (Púb/Conf)</th>
+          <th>Área Transaccional</th>
+          <th class="num">Ops (Div./Conf.)</th>
           <th class="num">Cuota Vol</th>
           <th class="num">Monto Acumulado</th>
           <th class="num">Posición (Vol / Monto)</th>
@@ -497,7 +504,7 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
           </tr>
         `).join('')}
         <tr class="total-row">
-          <td>Total Consolidado (${esc(meta.serviceFilter === 'Todas' ? '3 Áreas' : meta.serviceFilter)})</td>
+          <td>Consolidado (${esc(meta.serviceFilter === 'Todas' ? '3 Áreas Transaccionales' : meta.serviceFilter)})</td>
           <td class="num">${scorecard.firmDeals} (${scorecard.firmPublicDeals}/${scorecard.firmConfidentialDeals})</td>
           <td class="num">${scorecard.marketShareDealsPct}%</td>
           <td class="num">${fmtUsd(scorecard.firmValue)}</td>
@@ -509,21 +516,23 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     </table>
 
     <div class="headline-box">
-      <div class="headline-tag">${aiInsights.source === 'openai' ? '✦ Síntesis Estratégica Ágora Copilot IA' : '✦ Síntesis Estratégica Ágora BI'}</div>
+      <div class="headline-tag">${aiInsights.source === 'openai' ? `✦ Síntesis Estratégica Ágora IA (${esc(aiInsights.modelUsed || 'GPT-6')})` : '✦ Síntesis Estratégica Ágora BI'}</div>
       <div class="headline-text">${esc(aiInsights.headline)}</div>
     </div>
 
     ${aiInsights.resumenEjecutivo.map(p => `<p class="prose-p">${esc(p)}</p>`).join('')}
 
-    <div class="two-col" style="margin-top:6px;">
+    <div class="two-col" style="margin-top:5px;">
       <div class="box box-green">
         <div class="box-title">▲ Fortalezas Competitivas Comprobadas</div>
+        <div class="box-sub">Hallazgos respaldados por datos verificados de Ágora (${esc(meta.periodLabel)}).</div>
         <ul class="clean-list">
           ${aiInsights.fortalezasCompetitivas.map(item => `<li>${esc(item)}</li>`).join('')}
         </ul>
       </div>
       <div class="box box-amber">
         <div class="box-title">★ Oportunidades Comerciales (White-Space BD)</div>
+        <div class="box-sub">Recomendación estratégica IA basada en brechas de cobertura en ${esc(meta.serviceFilter === 'Todas' ? 'las 3 áreas transaccionales' : meta.serviceFilter)}.</div>
         <ul class="clean-list">
           ${aiInsights.oportunidadesComerciales.map(item => `<li>${esc(item)}</li>`).join('')}
         </ul>
@@ -533,10 +542,12 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     <div class="two-col" style="margin-bottom:0;">
       <div class="box box-slate">
         <div class="box-title">Posicionamiento Frente a Competidores</div>
+        <div class="box-sub">Contraste del ranking consolidado (3 áreas) y liderazgo por área específica.</div>
         <p class="prose-p" style="margin:0;">${esc(aiInsights.posicionamientoCompetitivo)}</p>
       </div>
       <div class="box box-slate">
         <div class="box-title">Hoja de Ruta — Próximo Trimestre</div>
+        <div class="box-sub">Recomendación estratégica IA sugerida para el equipo de Business Development.</div>
         <p class="prose-p" style="margin:0;">${esc(aiInsights.perspectivaProximoTrimestre)}</p>
       </div>
     </div>
@@ -546,8 +557,8 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
   <!-- PÁGINA 3: EVOLUCIÓN TEMPORAL MULTI-HORIZONTE -->
   <section class="page">
     ${pageHeader('02', 'Evolución Temporal Multi-Horizonte (6M · 4 Semestres · 3 Años)')}
-    <h2 class="sec-h">Dinámica Temporal: ${esc(meta.firmBaseName)} vs. Mercado (${esc(meta.jurisdiction)})</h2>
-    <p class="sec-sub">Análisis gráfico y numérico en tres horizontes temporales conforme a metodología BI de Ágora.</p>
+    <h2 class="sec-h">Dinámica Temporal: ${esc(firmDisplayLabel)} vs. Mercado (${esc(meta.jurisdiction)})</h2>
+    <p class="sec-sub"><strong>Cómo leer este análisis (${esc(scopeDisplay)}):</strong> Las barras grises reflejan el total de operaciones del mercado en ${esc(meta.jurisdiction)} y las corales las asesoradas por ${esc(firmDisplayLabel)}, permitiendo evaluar la tendencia y cuota de mercado a corto plazo (6 meses), mediano plazo (4 semestres) y largo plazo (3 años).</p>
 
     <div class="chart-box">
       ${renderDualBarChartSvg(timeSeries.monthly6m, '1. Evolución Mensual — Últimos 6 Meses (N° de Operaciones)')}
@@ -555,10 +566,10 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
 
     <div class="two-col">
       <div class="chart-box" style="margin-bottom:0;">
-        ${renderDualBarChartSvg(timeSeries.semesters4, '2. Últimos 4 Semestres (Volumen)', 320, 150)}
+        ${renderDualBarChartSvg(timeSeries.semesters4, '2. Últimos 4 Semestres (Volumen)', 320, 155)}
       </div>
       <div class="chart-box" style="margin-bottom:0;">
-        ${renderDualBarChartSvg(timeSeries.years3, `3. Evolución Trienal (${y2}–${y0})`, 320, 150)}
+        ${renderDualBarChartSvg(timeSeries.years3, `3. Evolución Trienal (${y2}–${y0})`, 320, 155)}
       </div>
     </div>
 
@@ -607,12 +618,12 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
   <section class="page">
     ${pageHeader('03', 'Matriz de KPIs (Prime vs. Otras) & Ranking Top 10 Prime')}
     <h2 class="sec-h">Matriz de Concentración: Firmas Prime (Top 10) vs. Otras Firmas</h2>
-    <p class="sec-sub">Cruce por servicio transaccional entre el universo total y operaciones con participación de Entidades Financieras.</p>
+    <p class="sec-sub">Cruce por área transaccional (M&amp;A, Financiamientos y Emisiones) entre el universo total y operaciones con participación de Entidades Financieras.</p>
 
     <table>
       <thead>
         <tr>
-          <th rowspan="2">Servicio / Segmento</th>
+          <th rowspan="2">Área Transaccional</th>
           <th colspan="2" class="sub-th">Mercado · Prime (Top 10)</th>
           <th colspan="2" class="sub-th">Mercado · Otras Firmas</th>
           <th colspan="2" class="sub-th">Con Ent. Financieras · Prime</th>
@@ -640,7 +651,8 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
       </tbody>
     </table>
 
-    <h2 class="sec-h" style="margin-top:8px;">Ranking Top 10 Firmas Prime — Evolución Multi-Año (${y0} · ${y1} · ${y2})</h2>
+    <h2 class="sec-h" style="margin-top:6px;">Ranking Top 10 Firmas Prime — ${esc(rankScopeTag)} (${y0} · ${y1} · ${y2})</h2>
+    <p class="sec-sub" style="margin-bottom:6px;">Este ranking resume ${esc(meta.serviceFilter === 'Todas' ? 'las 3 áreas transaccionales combinadas (M&A, Financiamientos y Emisiones)' : `el área de ${meta.serviceFilter}`)} en ${esc(meta.jurisdiction)}. El desglose por cada área individual figura en la Página 2 y Página 5.</p>
     <table>
       <thead>
         <tr>
@@ -666,23 +678,23 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     ${pageFooter(4)}
   </section>
 
-  <!-- PÁGINA 5: FIRMAS EMERGENTES, MIX DE SERVICIOS & SEDES -->
+  <!-- PÁGINA 5: FIRMAS EMERGENTES, MIX POR ÁREA TRANSACCIONAL & SEDES -->
   <section class="page">
-    ${pageHeader('04', 'Firmas Emergentes, Mix de Servicios & Desempeño por Sede')}
+    ${pageHeader('04', 'Firmas Emergentes, Mix por Área Transaccional & Sedes')}
     <h2 class="sec-h">Desglose por Área Transaccional (${esc(firmDisplayLabel)} vs. Mercado)</h2>
-    <p class="sec-sub">Monto acumulado, posición en ranking (volumen y valor), ticket promedio (firma vs. mercado) y líderes directos en cada práctica.</p>
+    <p class="sec-sub">Monto acumulado divulgado, posición en ranking (volumen y monto), ticket promedio (firma vs. mercado) y líderes directos en cada área transaccional.</p>
 
     <table>
       <thead>
         <tr>
-          <th>Área</th>
-          <th class="num">Ops (P/C)</th>
+          <th>Área Transaccional</th>
+          <th class="num">Ops (Div./Conf.)</th>
           <th class="num">Monto Firma</th>
           <th class="num">Rank Vol / Val</th>
           <th class="num">Ticket Firma</th>
           <th class="num">Ticket Mkt</th>
           <th class="num">Cuota Vol</th>
-          <th>Líderes del Rubro (Top 3)</th>
+          <th>Líderes del Área (Top 3)</th>
         </tr>
       </thead>
       <tbody>
@@ -702,17 +714,18 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
     </table>
 
     ${sedeBreakdown.length > 0 ? `
-      <h2 class="sec-h" style="margin-top:6px;">Desempeño por Sede / Oficina (${esc(meta.firmBaseName)})</h2>
+      <h2 class="sec-h" style="margin-top:6px;">Desempeño por Sede / Oficina en ${esc(meta.jurisdiction)} (${esc(firmDisplayLabel)})</h2>
+      <p class="sec-sub" style="margin-bottom:5px;">Contabiliza únicamente operaciones de la(s) sede(s) seleccionada(s) dentro del mercado benchmark de ${esc(meta.jurisdiction)} (${esc(meta.periodLabel)}).</p>
       <table>
         <thead>
           <tr>
             <th>Sede / Oficina</th>
-            <th>País</th>
+            <th>País Sede</th>
             <th class="num">Ops</th>
-            <th class="num">Púb / Conf</th>
+            <th class="num">Div. / Conf.</th>
             <th class="num">Monto Acumulado</th>
             <th class="num">Ticket Prom.</th>
-            <th>Servicio Líder</th>
+            <th>Área Líder</th>
             <th>Industria Líder</th>
           </tr>
         </thead>
@@ -733,7 +746,7 @@ export function buildExecutiveReportHtml(data: IntelligenceReportData): string {
       </table>
     ` : ''}
 
-    <h2 class="sec-h" style="margin-top:8px;">Firmas Emergentes y Desafiantes (#11–#20 en ${esc(meta.jurisdiction)})</h2>
+    <h2 class="sec-h" style="margin-top:8px;">Firmas Emergentes y Desafiantes (#11–#20 · ${esc(rankScopeTag)} en ${esc(meta.jurisdiction)})</h2>
     <table>
       <thead>
         <tr>
@@ -1016,21 +1029,22 @@ export function exportIntelligenceReportToExcel(data: IntelligenceReportData) {
     { 'Indicador': 'Jurisdicción Benchmark', 'Valor': meta.jurisdiction },
     { 'Indicador': 'Alcance de Áreas', 'Valor': meta.serviceFilter === 'Todas' ? '3 Áreas Combinadas (M&A, Financiamientos y Emisiones)' : meta.serviceFilter },
     { 'Indicador': 'Periodo', 'Valor': `${meta.periodLabel} (${meta.dateStart} a ${meta.dateEnd})` },
-    { 'Indicador': 'Operaciones Globales de la Firma', 'Valor': scorecard.firmDeals },
-    { 'Indicador': 'Operaciones Públicas / Confidenciales', 'Valor': `${scorecard.firmPublicDeals} / ${scorecard.firmConfidentialDeals}` },
-    { 'Indicador': 'Monto Acumulado Global Firma (USD)', 'Valor': scorecard.firmValue },
-    { 'Indicador': 'Ticket Promedio Global Firma (USD)', 'Valor': Math.round(scorecard.firmAvgTicket) },
+    { 'Indicador': 'Operaciones Consolidadas de la Firma', 'Valor': scorecard.firmDeals },
+    { 'Indicador': 'Operaciones con Monto Divulgado / Confidenciales', 'Valor': `${scorecard.firmPublicDeals} / ${scorecard.firmConfidentialDeals}` },
+    { 'Indicador': 'Monto Acumulado Divulgado Firma (USD)', 'Valor': scorecard.firmValue },
+    { 'Indicador': 'Ticket Promedio Divulgado Firma (USD)', 'Valor': Math.round(scorecard.firmAvgTicket) },
     { 'Indicador': 'Operaciones Totales Mercado', 'Valor': scorecard.marketDeals },
-    { 'Indicador': 'Monto Total Mercado (USD)', 'Valor': scorecard.marketValue },
-    { 'Indicador': 'Ticket Promedio Global Mercado (USD)', 'Valor': Math.round(scorecard.marketAvgTicket) },
+    { 'Indicador': 'Monto Total Divulgado Mercado (USD)', 'Valor': scorecard.marketValue },
+    { 'Indicador': 'Ticket Promedio Divulgado Mercado (USD)', 'Valor': Math.round(scorecard.marketAvgTicket) },
     { 'Indicador': 'Cuota de Mercado por Volumen (%)', 'Valor': `${scorecard.marketShareDealsPct}%` },
     { 'Indicador': 'Cuota de Mercado por Valor (%)', 'Valor': `${scorecard.marketShareValuePct}%` },
-    { 'Indicador': 'Ranking Global Volumen / Valor', 'Valor': `${fmtRank(scorecard.rankByDeals)} / ${fmtRank(scorecard.rankByValue)}` },
+    { 'Indicador': 'Ranking Consolidado Volumen / Monto', 'Valor': `${fmtRank(scorecard.rankByDeals)} / ${fmtRank(scorecard.rankByValue)}` },
     { 'Indicador': 'Segmento Competitivo', 'Valor': scorecard.tierLabel },
     { 'Indicador': 'Operaciones Cross-Border (%)', 'Valor': `${scorecard.firmCrossBorderPct}%` },
+    { 'Indicador': 'Track Record Histórico Ágora', 'Valor': `${scorecard.totalHistoricalFirmDeals} ops (${scorecard.historicalStartYear && scorecard.historicalEndYear ? `${scorecard.historicalStartYear}–${scorecard.historicalEndYear}` : 'N/D'})` },
     ...serviceMix.flatMap(s => ([
-      { 'Indicador': `[${s.service}] Operaciones (Púb/Conf) · Cuota Vol`, 'Valor': `${s.firmDeals} (${s.firmPublicDeals}/${s.firmConfidentialDeals}) · ${s.firmMarketShareDealsPct}%` },
-      { 'Indicador': `[${s.service}] Monto Acumulado Firma (USD)`, 'Valor': s.firmValue },
+      { 'Indicador': `[${s.service}] Operaciones (Div./Conf.) · Cuota Vol`, 'Valor': `${s.firmDeals} (${s.firmPublicDeals}/${s.firmConfidentialDeals}) · ${s.firmMarketShareDealsPct}%` },
+      { 'Indicador': `[${s.service}] Monto Acumulado Divulgado Firma (USD)`, 'Valor': s.firmValue },
       { 'Indicador': `[${s.service}] Posición Ranking (Vol / Monto)`, 'Valor': `${fmtRank(s.firmRankByDeals)} / ${fmtRank(s.firmRankByValue)} (de ${s.activeFirmsInService} firmas)` },
       { 'Indicador': `[${s.service}] Ticket Promedio Firma vs Mercado (USD)`, 'Valor': `${Math.round(s.firmAvgTicket)} vs ${Math.round(s.marketAvgTicket)}` },
     ])),
@@ -1039,8 +1053,8 @@ export function exportIntelligenceReportToExcel(data: IntelligenceReportData) {
   const serviceBreakdownSheet = serviceMix.map(s => ({
     'Área Transaccional': s.service,
     'Ops Firma': s.firmDeals,
-    'Ops Públicas Firma': s.firmPublicDeals,
-    'Ops Confidenciales Firma': s.firmConfidentialDeals,
+    'Ops Monto Divulgado': s.firmPublicDeals,
+    'Ops Confidenciales': s.firmConfidentialDeals,
     'Monto Acumulado Firma (USD)': s.firmValue,
     'Posición Ranking Volumen': s.firmRankByDeals ? `#${s.firmRankByDeals}` : '—',
     'Posición Ranking Monto': s.firmRankByValue ? `#${s.firmRankByValue}` : '—',
@@ -1054,7 +1068,7 @@ export function exportIntelligenceReportToExcel(data: IntelligenceReportData) {
   }))
 
   const matrixSheet = kpiMatrix.map(r => ({
-    'Segmento / Servicio': r.segment,
+    'Área Transaccional': r.segment,
     'Prime Ops': r.primeDeals,
     'Prime Monto (USD)': r.primeValue,
     'Otras Firmas Ops': r.otherDeals,

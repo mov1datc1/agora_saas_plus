@@ -46,9 +46,15 @@ export async function POST(req: Request) {
 
     const { messages } = await req.json()
 
+    const chatModelId = process.env.OPENAI_CHAT_MODEL || 'gpt-6-luna'
+    const isReasoningChatModel = /^(gpt-6|gpt-5|o[134])/.test(chatModelId)
+
     const result = await streamText({
-      model: openai('gpt-4o-mini'),
-      system: 'Eres Ágora Copilot, un asistente financiero experto en el mercado legal y de fusiones y adquisiciones (M&A) en Latinoamérica. Tienes acceso a la base de datos de Ágora. Tu tarea es responder a las preguntas del usuario ejecutando las herramientas disponibles para buscar datos exactos y luego presentar un reporte profesional. Si el usuario pide un reporte, dale formato Markdown con tablas claras. Siempre sé profesional y habla en español.',
+      model: openai(chatModelId),
+      ...(isReasoningChatModel
+        ? { providerOptions: { openai: { forceReasoning: true, reasoningEffort: 'low' } } }
+        : {}),
+      system: 'Eres Ágora Copilot, un asistente financiero experto en el mercado legal y de fusiones y adquisiciones (M&A), financiamientos y emisiones en Latinoamérica. Tienes acceso a la base de datos de Ágora. Tu tarea es responder a las preguntas del usuario ejecutando las herramientas disponibles para buscar datos exactos y luego presentar un reporte profesional. Si el usuario pide un reporte, dale formato Markdown con tablas claras. Siempre sé profesional y habla en español.',
       messages,
       stopWhen: stepCountIs(5),
       tools: {
