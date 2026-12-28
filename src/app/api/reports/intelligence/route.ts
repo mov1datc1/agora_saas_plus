@@ -197,15 +197,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const dbUser = await prisma.user.findUnique({
-      where: { email: user.email },
-      include: { subscription: true }
-    })
+    const [dbUser, sysConfig] = await Promise.all([
+      prisma.user.findUnique({
+        where: { email: user.email },
+        include: { subscription: true }
+      }),
+      prisma.systemConfig.findUnique({ where: { id: 'global' }, select: { copilotEnabled: true } })
+    ])
 
     const isAdmin = dbUser?.role === 'ADMIN' || dbUser?.role === 'SUPERADMIN'
     const hasSub = dbUser?.subscription?.status === 'ACTIVE' || dbUser?.subscription?.status === 'TRIAL'
-    if (!dbUser || (!isAdmin && !hasSub)) {
-      return NextResponse.json({ error: 'Debes tener una suscripción activa para generar reportes inteligentes.' }, { status: 403 })
+    if (!dbUser || (!isAdmin && (!hasSub || !sysConfig?.copilotEnabled))) {
+      return NextResponse.json({ error: 'Acceso restringido a administradores o suscriptores habilitados.' }, { status: 403 })
     }
 
     const body: IntelligenceReportRequest = await req.json()

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/prisma'
+import { createClient } from '@/utils/supabase/server'
 import type { DealmakerRow, DealmakerTransaction } from '@/types/dealmakers'
 
 export const revalidate = 0
@@ -49,6 +50,25 @@ function getEffectiveDate(tx: { dateClosed: Date | null; dateAnnounced: Date | n
 
 export async function GET(request: Request) {
   try {
+    // Strict Admin-Only RBAC (hidden and blocked for SaaS, Trial, and Legacy end-users)
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user?.email) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { email: user.email },
+      select: { role: true },
+    })
+
+    if (!dbUser || (dbUser.role !== 'ADMIN' && dbUser.role !== 'SUPERADMIN')) {
+      return NextResponse.json(
+        { error: 'Acceso restringido exclusivamente a administradores de Ágora.' },
+        { status: 403 }
+      )
+    }
+
     const { searchParams } = new URL(request.url)
 
     const countryParam = searchParams.get('country') || 'México'

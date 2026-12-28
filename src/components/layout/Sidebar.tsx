@@ -43,7 +43,7 @@ export default function Sidebar({ userRole = 'USER', accountType = 'INDIVIDUAL',
 
   const filteredNavigation = navigation.filter(item => {
     const isConfiguracionSmtp = item.name === 'Configuración SMTP'
-    const adminOnlyModules = ['Administración']
+    const adminOnlyModules = ['Administración', 'Dealmakers']
     const isTeamModule = item.name === 'Mi Equipo'
     const isCopilot = item.name === 'Ágora Copilot'
     const isBilling = item.name === 'Suscripción y Pago'
@@ -106,6 +106,11 @@ export default function Sidebar({ userRole = 'USER', accountType = 'INDIVIDUAL',
                     {item.name === 'Ágora Copilot' && (
                       <span className="inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700 ring-1 ring-inset ring-red-600/10">
                         Beta
+                      </span>
+                    )}
+                    {item.name === 'Dealmakers' && (
+                      <span className="inline-flex items-center rounded-full bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+                        Admin
                       </span>
                     )}
                   </span>

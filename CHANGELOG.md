@@ -2,6 +2,18 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.13.1] — 2026-12-28 🔒 Bloqueo Estricto Admin-Only para Dealmakers y Endpoints de Reportes 360°
+
+### 🛡️ Control de Acceso RBAC (Exclusivo `ADMIN` / `SUPERADMIN`)
+- **Módulo Dealmakers 100% restringido a Administradores**:
+  - **Sidebar (`Sidebar.tsx`)**: oculto para usuarios SaaS, Trial y Legacy incluso cuando `showRankingsToUsers` está activo (solo visible para `ADMIN` y `SUPERADMIN` con etiqueta `Admin`).
+  - **Protección Server-Side de Ruta (`/dashboard/metrics/dealmakers/page.tsx`)**: valida sesión Supabase y rol en Prisma en el servidor; cualquier usuario no administrador que intente ingresar por URL directa es redirigido automáticamente a `/dashboard`.
+  - **Protección API (`/api/metrics/dealmakers`)**: exige sesión autenticada y rol `ADMIN` o `SUPERADMIN` (retorna `401` / `403` para cualquier otro usuario).
+- **Refuerzo de Seguridad en Reportes 360° (`/api/reports/intelligence` y `/api/reports/firms`)**:
+  - Ahora exige además `SystemConfig.copilotEnabled === true` para usuarios no administradores, igualando exactamente la visibilidad del menú **Ágora Copilot**.
+
+---
+
 ## [5.13.0] — 2026-12-28 🏆 Nuevo Módulo Ranking de Dealmakers (Abogados) + Estudio de Tarjetas LinkedIn HD & Email Marketing
 
 ### 🚀 Nuevo Sub-Módulo en Rankings Analíticos (`/dashboard/metrics/dealmakers`)

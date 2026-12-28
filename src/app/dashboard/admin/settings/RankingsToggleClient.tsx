@@ -33,7 +33,7 @@ export default function RankingsToggleClient({ initialEnabled }: { initialEnable
           Rankings Analíticos para Usuarios
         </label>
         <p className="text-foreground/60">
-          Si está activado, los usuarios finales (SaaS y Legacy) podrán ver los módulos de Rankings Analíticos (Clasificación, Jurisdicciones, Dealmakers) en su panel lateral. (Los Administradores siempre los ven).
+          Si está activado, los usuarios finales (SaaS y Legacy) podrán ver los módulos de Rankings Analíticos (Clasificación, Jurisdicciones) en su panel lateral. El módulo Dealmakers es exclusivo para Administradores.
         </p>
       </div>
     </div>

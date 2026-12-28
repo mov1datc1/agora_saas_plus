@@ -47,14 +47,17 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const dbUser = await prisma.user.findUnique({
-      where: { email: user.email },
-      include: { subscription: true }
-    })
+    const [dbUser, sysConfig] = await Promise.all([
+      prisma.user.findUnique({
+        where: { email: user.email },
+        include: { subscription: true }
+      }),
+      prisma.systemConfig.findUnique({ where: { id: 'global' }, select: { copilotEnabled: true } })
+    ])
 
     const isAdmin = dbUser?.role === 'ADMIN' || dbUser?.role === 'SUPERADMIN'
     const hasSub = dbUser?.subscription?.status === 'ACTIVE' || dbUser?.subscription?.status === 'TRIAL'
-    if (!dbUser || (!isAdmin && !hasSub)) {
+    if (!dbUser || (!isAdmin && (!hasSub || !sysConfig?.copilotEnabled))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
