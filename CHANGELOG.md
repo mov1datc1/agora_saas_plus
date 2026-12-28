@@ -2,6 +2,22 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.13.0] — 2026-12-28 🏆 Nuevo Módulo Ranking de Dealmakers (Abogados) + Estudio de Tarjetas LinkedIn HD & Email Marketing
+
+### 🚀 Nuevo Sub-Módulo en Rankings Analíticos (`/dashboard/metrics/dealmakers`)
+- **Motor Analítico de Dealmakers (`GET /api/metrics/dealmakers`)**:
+  - Calcula en tiempo real el ranking de abogados/socios líderes por **Número de Operaciones** y **Monto Divulgado (USD)** con filtros combinables por **Jurisdicción**, **Área Transaccional** (`Todas`, `M&A`, `Financiamientos`, `Emisiones`), **Firma Legal**, **Rango de Fechas** (con accesos rápidos `2026 YTD`, `Ene–Nov 2026`, `2025`, `Histórico`), **Alcance de Firmas** (`Solo Firmas Locales` vs. `Incl. Internacionales`) y filtro opcional **Excluir megadeals globales (> \$8B multi-país)** para comparativas homogéneas estilo TTR Data.
+  - **Inferencia Inteligente de Firma Principal por Co-ocurrencia Histórica**: resuelve automáticamente la firma real de cada abogado cruzando su historial completo de operaciones, eliminando inconsistencias heredadas en `Lawyer.firmId` (ej. casos donde una contraparte internacional figuraba erróneamente como firma del abogado).
+- **Estudio Editorial de Tarjetas Ejecutivas & Email Marketing (`DealmakerCardStudioModal` + `dealmakerCardGenerator.ts`)**:
+  - **Tarjetas LinkedIn HD (`PNG 2x Retina` + `SVG Vectorial`)** en 3 temas editoriales (`Dark Navy`, `Ágora Coral`, `Prensa Claro`):
+    - **Ranking del País (`1200×1500` 4:5)**: modo *Doble Ranking (Top 7 Volumen + Top 7 Monto)*, *Top 10 Volumen* y *Top 10 Monto*.
+    - **Tarjeta Individual de Abogado (`1200×1200` 1:1)**: sello de posición, firma, desglose por áreas (`M&A · Fin · Emi`), ticket promedio y operación emblemática verificada.
+  - **Generador de Post LinkedIn (Copy)**: texto editorial editable listo para copiar y publicar tanto del ranking completo como de felicitación individual a un socio/firma.
+  - **Plantillas HTML Responsive para Email Marketing**: genera correo *Felicitación Directa a Firma/Socio* (con gancho comercial hacia Reportes Inteligentes 360°) y *Newsletter Ranking del País* con CSS inline compatible con Mailchimp, HubSpot, Brevo, Outlook y Gmail (vista previa en vivo + copiar HTML + descargar `.html`).
+- **Exportación Excel (2 Hojas)** e **Inspector Lateral de Operaciones**: desglose completo de transacciones verificadas del abogado seleccionado y descarga a Excel.
+
+---
+
 ## [5.12.2] — 2026-12-28 🚀 Migración a OpenAI GPT-6 (`gpt-6.1-terra` & `gpt-6-luna`), Unificación Terminológica y Pulido Editorial PDF
 
 ### 🤖 Migración Preventiva de Modelos OpenAI (Antes del apagado de `gpt-4o-mini` el 14 ene 2027)
