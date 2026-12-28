@@ -2,6 +2,26 @@
 
 Todas las versiones notables del proyecto Ágora Plus están documentadas aquí.
 
+## [5.12.1] — 2026-12-28 🎯 Desglose Ejecutivo por Área (Monto, Ranking y Ticket Promedio) y Consistencia Sede-Jurisdicción
+
+### 📊 Mejoras en Reportes Inteligentes 360° (Feedback Directo del Equipo LexLatin)
+- **Desglose Explícito por Área Transaccional (`M&A`, `Financiamientos`, `Emisiones`)**:
+  - **Monto Acumulado por Área**, **Posición en Ranking por Área (`#Vol` / `#Monto` sobre el total de firmas activas en el área)** y **Ticket Promedio por Área (Firma vs. Mercado)** ahora se presentan de forma directa en:
+    - **Portada PDF (Página 1)** mediante tarjetas ejecutivas por área.
+    - **Resumen Ejecutivo PDF (Página 2)** con tabla compacta de desglose por área + total consolidado.
+    - **Mix de Servicios PDF (Página 5)** con comparativa completa de volumen, monto, ranking y tickets.
+    - **Dashboard Interactivo** dentro del Scorecard Hero en `/dashboard/copilot`.
+    - **Excel BI (9 hojas)** con nueva pestaña dedicada `Desglose por Área` y resumen detallado en Hoja 1.
+- **Corrección Crítica de Consistencia en Selección de Sede Única (`POST /api/reports/intelligence`)**:
+  - Al seleccionar una sede específica (ej. *Cuatrecasas - Santiago*), el motor de ranking ahora aísla estrictamente las operaciones de la(s) sede(s) elegida(s) respecto a sedes hermanas no seleccionadas (agrupadas como `<Marca> (Otras sedes)`), garantizando 100% de coincidencia entre Scorecard, Ranking y Narrativa IA.
+  - Se alinea el ranking por monto para evaluar únicamente firmas con valor público `> 0` y se exige comparación estricta dentro de la jurisdicción benchmark seleccionada.
+- **Sincronización Automática Sede → Jurisdicción en UI (`IntelligenceReportStudio.tsx`)**:
+  - Al seleccionar una única sede, la jurisdicción benchmark se ajusta automáticamente al país de dicha sede (ej. *Santiago → Chile*, *Bogotá → Colombia*). Si el usuario cambia manualmente a otro país, se muestra una alerta informativa con botón de 1 clic para realinear el mercado benchmark.
+- **Narrativa Estratégica IA Más Clara y Sin Ambigüedades**:
+  - El prompt de `gpt-4o-mini` y el fallback determinístico ahora declaran explícitamente en el primer párrafo el alcance analizado (`las 3 áreas transaccionales combinadas: M&A, Financiamientos y Emisiones` o el área filtrada) y resumen cifras exactas por cada área activa.
+
+---
+
 ## [5.12.0] — 2026-12-18 📊 Ágora BI Studio: Generador de Reportes Inteligentes 360° en PDF Ejecutivo y Excel BI
 
 ### 🚀 Nuevo Modelo de Producto B2B dentro de Ágora Copilot (`/dashboard/copilot`)

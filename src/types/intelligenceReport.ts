@@ -78,15 +78,21 @@ export interface MultiYearRankRow {
 export interface ServiceMixRow {
   service: 'M&A' | 'Financiamientos' | 'Emisiones'
   firmDeals: number
+  firmPublicDeals: number
+  firmConfidentialDeals: number
   firmValue: number
+  firmAvgTicket: number
   firmMixPct: number
   marketDeals: number
+  marketPublicDeals: number
   marketValue: number
+  marketAvgTicket: number
   marketMixPct: number
   firmMarketShareDealsPct: number
   firmMarketShareValuePct: number
   firmRankByDeals: number | null
   firmRankByValue: number | null
+  activeFirmsInService: number
   topCompetitors: Array<{ name: string; deals: number; value: number; isTarget: boolean }>
 }
 

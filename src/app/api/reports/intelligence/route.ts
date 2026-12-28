@@ -329,9 +329,9 @@ export async function POST(req: Request) {
       ? firmPeriodAllTxs
       : firmPeriodAllTxs.filter(tx => (tx.country || '').toLowerCase().includes(jurisdiction.toLowerCase()))
 
-    // Use firmPeriodAllTxs for the firm's own scorecard if user selected specific sedes/all sedes,
-    // OR firmPeriodInJurisdictionTxs if the firm has deals in jurisdiction (prevents 0% mismatch when jurisdiction is chosen)
-    const firmFocusPeriodTxs = firmPeriodInJurisdictionTxs.length > 0 ? firmPeriodInJurisdictionTxs : firmPeriodAllTxs
+    // Strictly use deals within the selected jurisdiction so Scorecard, Rankings,
+    // Service Mix, and Time Series are ALWAYS 100% apples-to-apples.
+    const firmFocusPeriodTxs = firmPeriodInJurisdictionTxs
     const firmFocusIds = new Set(firmFocusPeriodTxs.map(t => t.id))
 
     const getVal = (tx: any) => (tx.value ? Number(tx.value) : 0)
@@ -346,8 +346,16 @@ export async function POST(req: Request) {
       return [...new Set((tx.country as string).split(',').map(c => c.trim()).filter(Boolean))]
     }
 
-    // 4. Aggregate ALL firms in the benchmark market (grouped by baseName for fair Prime/Emerging comparison,
-    //    keeping target firm unified under firmBaseName)
+    // 4. Aggregate ALL firms in the benchmark market.
+    // CRITICAL CONSISTENCY RULE (v5.12.1):
+    // When specific sedes are selected (allSedesIncluded === false), ONLY transactions advised by
+    // targetFirmIdSet count toward the target firm's ranking row. Unselected sibling sedes of the
+    // same brand are grouped separately ("<Brand> (Otras sedes)") so the Scorecard and Ranking Table
+    // ALWAYS show 100% identical deal counts, USD amounts, and market shares.
+    const targetDisplayKey = allSedesIncluded
+      ? firmBaseName.trim()
+      : (matchingFirms.length === 1 ? matchingFirms[0].name.trim() : `${firmBaseName.trim()} (${matchingFirms.length} sedes)`)
+
     interface FirmAgg {
       name: string
       country: string
@@ -357,7 +365,7 @@ export async function POST(req: Request) {
       periodConf: number
       periodVal: number
       byYear: Record<number, { ids: Set<string>; val: number }>
-      byService: Record<string, { ids: Set<string>; val: number }>
+      byService: Record<string, { ids: Set<string>; pub: number; val: number }>
     }
 
     const firmAggMap = new Map<string, FirmAgg>()
@@ -377,9 +385,9 @@ export async function POST(req: Request) {
             [years[2]]: { ids: new Set(), val: 0 },
           },
           byService: {
-            'M&A': { ids: new Set(), val: 0 },
-            'Financiamientos': { ids: new Set(), val: 0 },
-            'Emisiones': { ids: new Set(), val: 0 },
+            'M&A': { ids: new Set(), pub: 0, val: 0 },
+            'Financiamientos': { ids: new Set(), pub: 0, val: 0 },
+            'Emisiones': { ids: new Set(), pub: 0, val: 0 },
           }
         })
       }
@@ -400,7 +408,18 @@ export async function POST(req: Request) {
         const f = adv.firm
         if (!f?.name) continue
         const isTarget = targetFirmIdSet.has(f.id)
-        const baseKey = isTarget ? firmBaseName.trim() : splitFirmName(f.name).base
+        let baseKey: string
+        if (isTarget) {
+          baseKey = targetDisplayKey
+        } else {
+          const parsedBase = splitFirmName(f.name).base
+          // If sibling sede of the same brand was NOT selected, keep it separate from targetDisplayKey
+          if (!allSedesIncluded && parsedBase.toLowerCase() === firmBaseName.trim().toLowerCase()) {
+            baseKey = `${parsedBase} (Otras sedes)`
+          } else {
+            baseKey = parsedBase
+          }
+        }
         const agg = ensureFirmAgg(baseKey, f.country || jurisdiction, isTarget)
 
         if (isInSel && !agg.periodIds.has(tx.id)) {
@@ -413,7 +432,10 @@ export async function POST(req: Request) {
           }
           if (svc && !agg.byService[svc].ids.has(tx.id)) {
             agg.byService[svc].ids.add(tx.id)
-            if (val > 0) agg.byService[svc].val += val
+            if (val > 0) {
+              agg.byService[svc].pub++
+              agg.byService[svc].val += val
+            }
           }
         }
 
@@ -425,13 +447,13 @@ export async function POST(req: Request) {
     }
 
     // Ensure target firm exists in map even if 0 deals in selected jurisdiction
-    ensureFirmAgg(firmBaseName.trim(), jurisdiction, true)
+    ensureFirmAgg(targetDisplayKey, jurisdiction, true)
 
     // Compute per-year rankings (by deals desc, then value desc — standard legal market ranking)
     const allFirmAggs = Array.from(firmAggMap.values())
 
     const computeRankMap = (getter: (a: FirmAgg) => { deals: number; val: number }, sortBy: 'deals' | 'value') => {
-      const active = allFirmAggs.filter(a => getter(a).deals > 0)
+      const active = allFirmAggs.filter(a => (sortBy === 'value' ? getter(a).val > 0 : getter(a).deals > 0))
       active.sort((a, b) => {
         const ga = getter(a)
         const gb = getter(b)
@@ -513,8 +535,8 @@ export async function POST(req: Request) {
 
     const marketShareDealsPct = marketDeals > 0 ? Number(((firmDeals / marketDeals) * 100).toFixed(1)) : 0
     const marketShareValuePct = marketValue > 0 ? Number(((firmValue / marketValue) * 100).toFixed(1)) : 0
-    const rankByDeals = rankPeriodDeals.get(firmBaseName.trim()) || null
-    const rankByValue = rankPeriodValue.get(firmBaseName.trim()) || null
+    const rankByDeals = rankPeriodDeals.get(targetDisplayKey) || null
+    const rankByValue = rankPeriodValue.get(targetDisplayKey) || null
 
     const tierLabel: IntelligenceReportData['scorecard']['tierLabel'] =
       !rankByDeals ? 'Sin Actividad en Periodo'
@@ -522,7 +544,7 @@ export async function POST(req: Request) {
       : rankByDeals <= 25 ? 'Firma Emergente (#11–#25)'
       : 'Firma Especializada / Boutique'
 
-    const targetAgg = firmAggMap.get(firmBaseName.trim())!
+    const targetAgg = firmAggMap.get(targetDisplayKey)!
     const yoyDealsDeltaPct = calcGrowthPct(targetAgg.byYear[years[0]].ids.size, targetAgg.byYear[years[1]].ids.size)
     const yoyValueDeltaPct = calcGrowthPct(targetAgg.byYear[years[0]].val, targetAgg.byYear[years[1]].val)
 
@@ -612,7 +634,15 @@ export async function POST(req: Request) {
 
       for (const tx of txs) {
         const val = getVal(tx)
-        const txFirmBases = (tx.advisors || []).map((a: any) => a.firm?.name ? (targetFirmIdSet.has(a.firm.id) ? firmBaseName.trim() : splitFirmName(a.firm.name).base) : null).filter(Boolean)
+        const txFirmBases = (tx.advisors || []).map((a: any) => {
+          if (!a.firm?.name) return null
+          if (targetFirmIdSet.has(a.firm.id)) return targetDisplayKey
+          const parsedBase = splitFirmName(a.firm.name).base
+          if (!allSedesIncluded && parsedBase.toLowerCase() === firmBaseName.trim().toLowerCase()) {
+            return `${parsedBase} (Otras sedes)`
+          }
+          return parsedBase
+        }).filter(Boolean)
         const hasPrime = txFirmBases.some((b: string) => primeFirmNames.has(b))
         const hasFinEntity = (tx.companies || []).some((c: any) => c.company?.name && isFinancialEntity(c.company.name, c.role))
 
@@ -649,18 +679,25 @@ export async function POST(req: Request) {
       buildKpiMatrixRow('Emisiones / Capital Markets', marketPeriodTxs.filter(t => t.type === 'Emisiones')),
     ]
 
-    // 8. Service Mix & Per-Service Ranking
+    // 8. Service Mix & Per-Service Ranking (with per-area Amount, Ranking Vol/Val, and Avg Ticket Firma vs Mercado)
     const serviceMix: ServiceMixRow[] = (['M&A', 'Financiamientos', 'Emisiones'] as const).map(svc => {
       const mTxs = marketPeriodTxs.filter(t => t.type === svc)
       const fTxs = firmFocusPeriodTxs.filter(t => t.type === svc)
       const mVal = mTxs.reduce((s, t) => s + getVal(t), 0)
       const fVal = fTxs.reduce((s, t) => s + getVal(t), 0)
+      const mPub = mTxs.filter(t => getVal(t) > 0).length
+      const fPub = fTxs.filter(t => getVal(t) > 0).length
+      const fConf = fTxs.length - fPub
+      const fAvgTicket = fPub > 0 ? fVal / fPub : 0
+      const mAvgTicket = mPub > 0 ? mVal / mPub : 0
 
       const svcByDeals = allFirmAggs
         .filter(a => a.byService[svc].ids.size > 0)
         .sort((a, b) => b.byService[svc].ids.size - a.byService[svc].ids.size || b.byService[svc].val - a.byService[svc].val)
 
-      const svcByValue = [...svcByDeals].sort((a, b) => b.byService[svc].val - a.byService[svc].val || b.byService[svc].ids.size - a.byService[svc].ids.size)
+      const svcByValue = svcByDeals
+        .filter(a => a.byService[svc].val > 0)
+        .sort((a, b) => b.byService[svc].val - a.byService[svc].val || b.byService[svc].ids.size - a.byService[svc].ids.size)
 
       const rDealsIdx = svcByDeals.findIndex(a => a.isTarget)
       const rValIdx = svcByValue.findIndex(a => a.isTarget)
@@ -668,15 +705,21 @@ export async function POST(req: Request) {
       return {
         service: svc,
         firmDeals: fTxs.length,
+        firmPublicDeals: fPub,
+        firmConfidentialDeals: fConf,
         firmValue: fVal,
+        firmAvgTicket: fAvgTicket,
         firmMixPct: firmDeals > 0 ? Number(((fTxs.length / firmDeals) * 100).toFixed(1)) : 0,
         marketDeals: mTxs.length,
+        marketPublicDeals: mPub,
         marketValue: mVal,
+        marketAvgTicket: mAvgTicket,
         marketMixPct: marketDeals > 0 ? Number(((mTxs.length / marketDeals) * 100).toFixed(1)) : 0,
         firmMarketShareDealsPct: mTxs.length > 0 ? Number(((fTxs.length / mTxs.length) * 100).toFixed(1)) : 0,
         firmMarketShareValuePct: mVal > 0 ? Number(((fVal / mVal) * 100).toFixed(1)) : 0,
         firmRankByDeals: rDealsIdx >= 0 ? rDealsIdx + 1 : null,
         firmRankByValue: rValIdx >= 0 ? rValIdx + 1 : null,
+        activeFirmsInService: svcByDeals.length,
         topCompetitors: svcByDeals.slice(0, 5).map(a => ({
           name: a.name,
           deals: a.byService[svc].ids.size,
@@ -707,7 +750,7 @@ export async function POST(req: Request) {
         indCount: {},
       })
     }
-    for (const tx of firmPeriodAllTxs) {
+    for (const tx of firmFocusPeriodTxs) {
       const val = getVal(tx)
       const inds = getIndustries(tx)
       for (const adv of tx.advisors || []) {
@@ -956,25 +999,38 @@ export async function POST(req: Request) {
       .map(tx => mapEmblematic(tx, firmFocusIds.has(tx.id)))
 
     // 13. Executive AI Insights (OpenAI gpt-4o-mini with deterministic high-precision fallback)
-    const strongestService = [...serviceMix].sort((a, b) => b.firmDeals - a.firmDeals)[0]
+    const strongestService = [...serviceMix].sort((a, b) => b.firmDeals - a.firmDeals || b.firmValue - a.firmValue)[0]
     const topFirmInd = [...topIndustries].sort((a, b) => (b.firmDealsInItem || 0) - (a.firmDealsInItem || 0))[0]
     const untargetedBanks = topFinancialEntities.filter(f => !f.workedWithFirm).slice(0, 3)
     const untargetedCorps = topCompanies.filter(c => !c.workedWithFirm).slice(0, 3)
+    const jurisdictionLabel = isLatamWide ? 'Toda Latinoamérica' : jurisdiction
+    const scopeLabel = serviceFilter === 'Todas'
+      ? 'las 3 áreas transaccionales combinadas (M&A, Financiamientos y Emisiones)'
+      : `el área de ${serviceFilter}`
+
+    const activeServiceMix = serviceMix.filter(s => s.firmDeals > 0)
+    const perAreaSummaryText = activeServiceMix.length > 0
+      ? activeServiceMix
+          .map(s => `${s.service}: ${s.firmDeals} ops (${formatUsdCompact(s.firmValue)}, ${s.firmRankByDeals ? `#${s.firmRankByDeals} Vol` : 's/r'}${s.firmRankByValue ? ` / #${s.firmRankByValue} Monto` : ''}, ticket prom. ${formatUsdCompact(s.firmAvgTicket)})`)
+          .join('; ')
+      : 'sin operaciones registradas en las áreas filtradas durante el periodo'
 
     const deterministicInsights: AiExecutiveInsights = {
       source: 'deterministic',
       headline: rankByDeals
-        ? `${firmBaseName.trim()} ocupa la posición #${rankByDeals} en ${jurisdiction} con ${firmDeals} operaciones y ${formatUsdCompact(firmValue)} asesorados.`
-        : `Radiografía estratégica de ${firmBaseName.trim()} frente al mercado transaccional de ${jurisdiction} (${marketDeals} operaciones).`,
+        ? `${targetDisplayKey} ocupa la posición #${rankByDeals} en volumen${rankByValue ? ` (#${rankByValue} en monto)` : ''} en ${jurisdictionLabel} con ${firmDeals} operaciones (${marketShareDealsPct}%) y ${formatUsdCompact(firmValue)} asesorados.`
+        : `Radiografía estratégica de ${targetDisplayKey} frente al mercado transaccional de ${jurisdictionLabel} (${marketDeals} operaciones).`,
       resumenEjecutivo: [
-        `Durante el periodo analizado (${periodLabel}), el mercado de ${jurisdiction} registró ${marketDeals} operaciones transaccionales por un monto público acumulado de ${formatUsdCompact(marketValue)} (ticket promedio de ${formatUsdCompact(marketAvgTicket)}). En este contexto, ${firmBaseName.trim()} cerró ${firmDeals} transacciones (${firmPublicDeals} públicas y ${firmConfidentialDeals} confidenciales) por ${formatUsdCompact(firmValue)}, capturando una cuota de mercado del ${marketShareDealsPct}% en volumen y ${marketShareValuePct}% en valor.`,
-        `La concentración del segmento Prime (Top 10 firmas) representa el ${kpiMatrix[0]?.primeConcentrationPct || 0}% de las transacciones en ${jurisdiction}. El perfil transaccional de ${firmBaseName.trim()} destaca particularmente en ${strongestService?.service || 'operaciones corporativas'} (${strongestService?.firmDeals || 0} casos, ${strongestService?.firmMixPct || 0}% de su cartera) y mantiene un componente cross-border del ${firmCrossBorderPct}%.`
+        `Durante el periodo analizado (${periodLabel}), considerando ${scopeLabel}, el mercado de ${jurisdictionLabel} registró ${marketDeals} operaciones por un monto público acumulado de ${formatUsdCompact(marketValue)} (ticket promedio de ${formatUsdCompact(marketAvgTicket)}). En este universo, ${targetDisplayKey} asesoró ${firmDeals} transacciones (${firmPublicDeals} públicas y ${firmConfidentialDeals} confidenciales) por ${formatUsdCompact(firmValue)}, logrando una cuota global de ${marketShareDealsPct}% en volumen y ${marketShareValuePct}% en valor.`,
+        `Desglose por área de práctica de ${targetDisplayKey}: ${perAreaSummaryText}. La concentración del segmento Prime (Top 10 firmas) representa el ${kpiMatrix[0]?.primeConcentrationPct || 0}% de las operaciones en ${jurisdictionLabel}, mientras la firma mantiene un alcance cross-border del ${firmCrossBorderPct}%.`
       ],
       fortalezasCompetitivas: [
-        `Posicionamiento en ${strongestService?.service || 'M&A'}: ${strongestService?.firmDeals || 0} operaciones (${strongestService?.firmMarketShareDealsPct || 0}% del mercado en este servicio${strongestService?.firmRankByDeals ? `, Ranking #${strongestService.firmRankByDeals}` : ''}).`,
+        strongestService && strongestService.firmDeals > 0
+          ? `Principal motor en ${strongestService.service}: ${strongestService.firmDeals} operaciones por ${formatUsdCompact(strongestService.firmValue)} (${strongestService.firmMarketShareDealsPct}% de cuota en el área, Ranking ${strongestService.firmRankByDeals ? `#${strongestService.firmRankByDeals} en volumen` : 'N/D'}${strongestService.firmRankByValue ? ` y #${strongestService.firmRankByValue} en monto` : ''}, ticket promedio ${formatUsdCompact(strongestService.firmAvgTicket)}).`
+          : `Track record histórico consolidado de ${totalHistoricalFirmDeals} transacciones verificadas en Ágora LexLatin.`,
         topFirmInd && (topFirmInd.firmDealsInItem || 0) > 0
-          ? `Tracción sectorial comprobada en ${topFirmInd.name}, donde la firma asesoró ${topFirmInd.firmDealsInItem} de ${topFirmInd.dealsCurrent} transacciones (${topFirmInd.firmSharePct}% de cuota sectorial).`
-          : `Ticket promedio público de ${formatUsdCompact(firmAvgTicket)} frente a la media de ${formatUsdCompact(marketAvgTicket)} en ${jurisdiction}.`,
+          ? `Tracción sectorial comprobada en ${topFirmInd.name}, donde ${targetDisplayKey} asesoró ${topFirmInd.firmDealsInItem} de ${topFirmInd.dealsCurrent} transacciones (${topFirmInd.firmSharePct}% de cuota sectorial).`
+          : `Ticket promedio público global de ${formatUsdCompact(firmAvgTicket)} frente a la media de ${formatUsdCompact(marketAvgTicket)} en ${jurisdictionLabel}.`,
         crossBorderCorridors.length > 0
           ? `Capacidad transfronteriza activa (${firmCrossBorderPct}% de operaciones cross-border), liderada por el corredor con ${crossBorderCorridors[0].country} (${crossBorderCorridors[0].deals} operaciones).`
           : `Base sólida de ${totalHistoricalFirmDeals} transacciones históricas documentadas en Ágora LexLatin.`
@@ -985,13 +1041,13 @@ export async function POST(req: Request) {
           : `Profundizar cuota en las industrias líderes (${topIndustries.slice(0, 2).map(i => i.name).join(' y ')}) donde el mercado concentra la mayor liquidez.`,
         untargetedBanks.length > 0
           ? `Entidades financieras objetivo (sin mandatos registrados en el periodo): ${untargetedBanks.map(b => `${b.name} (${b.dealsCurrent} ops)`).join(', ')} — alto potencial para pitches de Financiamientos y Emisiones.`
-          : `Fortalecer relaciones recurrentes con la banca de inversión líder activa en ${jurisdiction}.`,
+          : `Fortalecer relaciones recurrentes con la banca de inversión líder activa en ${jurisdictionLabel}.`,
         untargetedCorps.length > 0
           ? `Corporativos emisores/adquirentes de alta recurrencia sin cobertura actual: ${untargetedCorps.map(c => `${c.name} (${c.dealsCurrent} ops)`).join(', ')}.`
-          : `Expandir participación en servicios de mayor crecimiento relativo según la matriz Prime vs. Emergentes.`
+          : `Expandir participación en áreas con menor cuota relativa según el desglose por práctica.`
       ],
-      posicionamientoCompetitivo: `Ubicada en el segmento ${tierLabel}${rankByDeals ? ` (#${rankByDeals} en volumen, #${rankByValue || 'N/D'} en valor)` : ''}, compitiendo directamente con ${topPrimeFirms.filter(f => !f.isTargetFirm).slice(0, 3).map(f => `${f.name} (${f.dealsCurrent} ops)`).join(', ')}.`,
-      perspectivaProximoTrimestre: `Priorizar iniciativas de Business Development en los sectores white-space identificados y estructurar propuestas de valor dirigidas a las entidades financieras con mayor dinamismo en ${jurisdiction}, apalancando el track record de los casos emblemáticos del periodo.`
+      posicionamientoCompetitivo: `Ubicada en el segmento ${tierLabel}${rankByDeals ? ` (#${rankByDeals} en volumen global${rankByValue ? `, #${rankByValue} en valor` : ''})` : ''}, compitiendo directamente con ${topPrimeFirms.filter(f => !f.isTargetFirm).slice(0, 3).map(f => `${f.name} (${f.dealsCurrent} ops / ${formatUsdCompact(f.valueCurrent)})`).join(', ')}.`,
+      perspectivaProximoTrimestre: `Priorizar iniciativas de Business Development en los sectores white-space identificados y estructurar propuestas de valor dirigidas a las entidades financieras con mayor dinamismo en ${jurisdictionLabel}, apalancando el track record de los casos emblemáticos del periodo.`
     }
 
     let aiInsights: AiExecutiveInsights = deterministicInsights
@@ -999,18 +1055,38 @@ export async function POST(req: Request) {
     if (includeAiInsights && process.env.OPENAI_API_KEY) {
       try {
         const dataBrief = {
-          firma: firmBaseName.trim(),
-          sedes: matchingFirms.map(f => f.name),
-          jurisdiccion: jurisdiction,
+          firmaEvaluada: targetDisplayKey,
+          marcaBase: firmBaseName.trim(),
+          sedesIncluidas: matchingFirms.map(f => f.name),
+          todasLasSedesIncluidas: allSedesIncluded,
+          jurisdiccionBenchmark: jurisdictionLabel,
+          alcanceAreas: scopeLabel,
           periodo: periodLabel,
-          scorecard: {
-            firmDeals, firmValue: formatUsdCompact(firmValue), firmAvgTicket: formatUsdCompact(firmAvgTicket),
+          scorecardGlobal: {
+            firmDeals, firmPublicDeals, firmConfidentialDeals,
+            firmValue: formatUsdCompact(firmValue), firmAvgTicket: formatUsdCompact(firmAvgTicket),
             marketDeals, marketValue: formatUsdCompact(marketValue), marketAvgTicket: formatUsdCompact(marketAvgTicket),
-            marketShareDealsPct, marketShareValuePct, rankByDeals, rankByValue, tierLabel, yoyDealsDeltaPct, firmCrossBorderPct
+            marketShareDealsPct, marketShareValuePct, rankByDeals, rankByValue,
+            totalFirmasActivasMercado: rankedFirmsAll.length, tierLabel, yoyDealsDeltaPct, firmCrossBorderPct
           },
+          desglosePorArea: serviceMix.map(s => ({
+            area: s.service,
+            firmDeals: s.firmDeals,
+            firmPublicDeals: s.firmPublicDeals,
+            firmConfidentialDeals: s.firmConfidentialDeals,
+            firmValue: formatUsdCompact(s.firmValue),
+            firmAvgTicket: formatUsdCompact(s.firmAvgTicket),
+            marketDeals: s.marketDeals,
+            marketValue: formatUsdCompact(s.marketValue),
+            marketAvgTicket: formatUsdCompact(s.marketAvgTicket),
+            cuotaVolumenPct: s.firmMarketShareDealsPct,
+            cuotaValorPct: s.firmMarketShareValuePct,
+            rankingVolumenArea: s.firmRankByDeals,
+            rankingMontoArea: s.firmRankByValue,
+            firmasActivasEnArea: s.activeFirmsInService,
+          })),
           primeConcentrationPct: kpiMatrix[0]?.primeConcentrationPct,
           topCompetitors: topPrimeFirms.slice(0, 6).map(f => ({ name: f.name, deals: f.dealsCurrent, val: formatUsdCompact(f.valueCurrent), isTarget: f.isTargetFirm })),
-          serviceMix: serviceMix.map(s => ({ service: s.service, firmDeals: s.firmDeals, marketDeals: s.marketDeals, sharePct: s.firmMarketShareDealsPct, rank: s.firmRankByDeals })),
           topIndustries: topIndustries.slice(0, 6).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, firmDeals: i.firmDealsInItem, val: formatUsdCompact(i.valueCurrent) })),
           whiteSpaceIndustries: whiteSpaceIndustries.slice(0, 4).map(i => ({ name: i.name, marketDeals: i.dealsCurrent, val: formatUsdCompact(i.valueCurrent) })),
           untargetedBanks: untargetedBanks.map(b => ({ name: b.name, deals: b.dealsCurrent, val: formatUsdCompact(b.valueCurrent) })),
@@ -1021,16 +1097,23 @@ export async function POST(req: Request) {
 
         const { text } = await generateText({
           model: openai('gpt-4o-mini'),
-          temperature: 0.35,
-          prompt: `Eres el Director de Inteligencia de Mercado Legal de LexLatin / Ágora Plus, preparando un informe estratégico de consultoría (nivel McKinsey/Chambers) para el Comité de Dirección y Socios de la firma "${firmBaseName.trim()}".
-Usa EXCLUSIVAMENTE los datos reales proporcionados abajo (nunca inventes cifras ni empresas que no aparezcan en el JSON).
+          temperature: 0.25,
+          prompt: `Eres el Director de Inteligencia de Mercado Legal de LexLatin / Ágora Plus, preparando un informe estratégico de consultoría (nivel McKinsey/Chambers) para el Comité de Dirección y Socios de "${targetDisplayKey}".
+
+REGLAS ESTRICTAS DE PRECISIÓN Y CLARIDAD:
+1. Usa EXCLUSIVAMENTE los datos reales del JSON (NUNCA inventes cifras, rankings ni empresas, y NUNCA contradigas los números del scorecardGlobal ni de desglosePorArea).
+2. En el Párrafo 1 del resumenEjecutivo DEBES dejar explícito el alcance del reporte (${scopeLabel}) y reportar las cifras globales exactas de "${targetDisplayKey}" (operaciones, monto acumulado y cuota en ${jurisdictionLabel}).
+3. En el Párrafo 2 del resumenEjecutivo DEBES resumir el desempeño desglosado por cada área con actividad en "desglosePorArea" (citando monto acumulado, posición en ranking del área y ticket promedio), para que el lector nunca confunda si el reporte analiza una sola área o las 3 combinadas.
+4. Si existe una brecha notable entre el ranking por volumen y el ranking por monto (o frente a un competidor con mayor monto), explícala objetivamente citando operaciones confidenciales o ticket promedio por área.
+5. Nunca afirmes que la firma "lidera el mercado" si su rankByDeals no es #1.
+
 Responde ÚNICAMENTE con un JSON válido (sin markdown ni bloques de código) con esta estructura exacta:
 {
-  "headline": "Titular ejecutivo contundente de 1 línea con dato clave",
-  "resumenEjecutivo": ["Párrafo 1 (45-65 palabras): desempeño de la firma vs mercado y cuota", "Párrafo 2 (45-65 palabras): dinámica competitiva Prime vs Emergentes y diferenciador de la firma"],
-  "fortalezasCompetitivas": ["Fortaleza 1 con cifra exacta", "Fortaleza 2 con cifra exacta", "Fortaleza 3 con cifra exacta"],
-  "oportunidadesComerciales": ["Oportunidad White-Space 1 citando industrias/cifras", "Oportunidad 2 citando entidades financieras objetivo", "Oportunidad 3 citando empresas corporativas o servicio sub-explotado"],
-  "posicionamientoCompetitivo": "Análisis conciso (40-55 palabras) frente a competidores directos del Top 10",
+  "headline": "Titular ejecutivo preciso de 1 línea con la posición exacta, volumen y monto de ${targetDisplayKey} en ${jurisdictionLabel}",
+  "resumenEjecutivo": ["Párrafo 1 (50-70 palabras): alcance exacto (${scopeLabel}), desempeño global de la firma vs mercado y cuota", "Párrafo 2 (50-75 palabras): desglose claro por áreas activas (M&A, Financiamientos, Emisiones) indicando monto, posición por área y ticket promedio"],
+  "fortalezasCompetitivas": ["Fortaleza 1 citando área exacta, ranking de área, monto o ticket promedio", "Fortaleza 2 con cifra exacta", "Fortaleza 3 con cifra exacta"],
+  "oportunidadesComerciales": ["Oportunidad White-Space 1 citando industrias/cifras", "Oportunidad 2 citando entidades financieras objetivo", "Oportunidad 3 citando empresas corporativas o área con menor cuota"],
+  "posicionamientoCompetitivo": "Análisis conciso (45-60 palabras) frente a competidores directos del Top 10 contrastando volumen y monto",
   "perspectivaProximoTrimestre": "Recomendación táctica accionable para el próximo trimestre (40-55 palabras) para el equipo de Business Development"
 }
 

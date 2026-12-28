@@ -154,22 +154,60 @@ export default function IntelligenceReportStudio() {
       .slice(0, 40)
   }, [firmGroups, firmSearch])
 
+  const findMatchingJurisdiction = (country: string | null | undefined): string | null => {
+    if (!country) return null
+    const target = country.trim().toLowerCase()
+    const exact = jurisdictions.find(j => j.toLowerCase() === target)
+    return exact || null
+  }
+
   const handleSelectFirm = (group: FirmGroupOption) => {
     setSelectedFirm(group)
     setSelectedSedeIds([]) // reset to all sedes consolidated
-    setJurisdiction(group.primaryCountry || 'Toda Latinoamérica')
+    setJurisdiction(findMatchingJurisdiction(group.primaryCountry) || group.primaryCountry || 'Toda Latinoamérica')
     setFirmSearch('')
     setIsFirmDropdownOpen(false)
   }
 
-  const toggleSede = (sedeId: string) => {
-    setSelectedSedeIds(prev => {
-      if (prev.includes(sedeId)) {
-        return prev.filter(id => id !== sedeId)
-      }
-      return [...prev, sedeId]
-    })
+  const selectAllSedes = () => {
+    setSelectedSedeIds([])
+    if (selectedFirm) {
+      const match = findMatchingJurisdiction(selectedFirm.primaryCountry)
+      if (match) setJurisdiction(match)
+    }
   }
+
+  const toggleSede = (sedeId: string) => {
+    const nextIds = selectedSedeIds.includes(sedeId)
+      ? selectedSedeIds.filter(id => id !== sedeId)
+      : [...selectedSedeIds, sedeId]
+    setSelectedSedeIds(nextIds)
+
+    if (selectedFirm) {
+      if (nextIds.length === 1) {
+        const sedeObj = selectedFirm.sedes.find(s => s.id === nextIds[0])
+        const match = findMatchingJurisdiction(sedeObj?.country)
+        if (match) setJurisdiction(match)
+      } else if (nextIds.length === 0) {
+        const match = findMatchingJurisdiction(selectedFirm.primaryCountry)
+        if (match) setJurisdiction(match)
+      }
+    }
+  }
+
+  const sedeJurisdictionMismatch = useMemo(() => {
+    if (!selectedFirm || selectedSedeIds.length === 0 || jurisdiction === 'Toda Latinoamérica') return null
+    const chosenSedes = selectedFirm.sedes.filter(s => selectedSedeIds.includes(s.id))
+    if (chosenSedes.length === 0) return null
+    const anyMatches = chosenSedes.some(s => s.country.toLowerCase() === jurisdiction.toLowerCase())
+    if (anyMatches) return null
+    const primarySedeCountry = findMatchingJurisdiction(chosenSedes[0].country)
+    return {
+      sedeNames: chosenSedes.map(s => s.name).join(', '),
+      sedeCountry: chosenSedes[0].country,
+      suggestedJurisdiction: primarySedeCountry,
+    }
+  }, [selectedFirm, selectedSedeIds, jurisdiction, jurisdictions])
 
   const handleGenerateReport = async () => {
     if (!selectedFirm) return
@@ -314,7 +352,7 @@ export default function IntelligenceReportStudio() {
                   className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white px-3.5 py-2.5 text-sm font-semibold transition-all cursor-pointer"
                 >
                   <FileSpreadsheet className="w-4 h-4" />
-                  Excel BI (8 hojas)
+                  Excel BI (9 hojas)
                 </button>
               </div>
             )}
@@ -459,7 +497,7 @@ export default function IntelligenceReportStudio() {
                     {selectedSedeIds.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setSelectedSedeIds([])}
+                        onClick={selectAllSedes}
                         className="text-xs font-semibold text-brand hover:underline"
                       >
                         Seleccionar todas (Consolidado)
@@ -469,7 +507,7 @@ export default function IntelligenceReportStudio() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedSedeIds([])}
+                      onClick={selectAllSedes}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
                         selectedSedeIds.length === 0
                           ? 'bg-brand text-white border-brand shadow-sm'
@@ -496,6 +534,25 @@ export default function IntelligenceReportStudio() {
                       )
                     })}
                   </div>
+                  {sedeJurisdictionMismatch && (
+                    <div className="mt-3 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          Seleccionaste <strong>{sedeJurisdictionMismatch.sedeNames}</strong> ({sedeJurisdictionMismatch.sedeCountry}), pero el mercado benchmark es <strong>{jurisdiction}</strong>. Solo se contabilizarán operaciones cross-border de esa sede en {jurisdiction}.
+                        </span>
+                      </div>
+                      {sedeJurisdictionMismatch.suggestedJurisdiction && (
+                        <button
+                          type="button"
+                          onClick={() => setJurisdiction(sedeJurisdictionMismatch.suggestedJurisdiction!)}
+                          className="shrink-0 rounded-md bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 font-semibold transition-colors cursor-pointer"
+                        >
+                          Ajustar mercado a {sedeJurisdictionMismatch.suggestedJurisdiction}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -606,7 +663,7 @@ export default function IntelligenceReportStudio() {
             Listo para generar tu propuesta de Reporte Inteligente 360°
           </h3>
           <p className="text-sm text-muted-foreground max-w-xl mx-auto mt-1.5">
-            Selecciona una firma arriba (ya preseleccionamos <strong className="text-foreground">{selectedFirm?.baseName || 'una firma líder'}</strong> para demostración) y haz clic en <strong className="text-brand">Generar Reporte 360°</strong> para visualizar el dashboard completo y descargarlo en PDF ejecutivo de 8 páginas o Excel BI de 8 hojas.
+            Selecciona una firma arriba (ya preseleccionamos <strong className="text-foreground">{selectedFirm?.baseName || 'una firma líder'}</strong> para demostración) y haz clic en <strong className="text-brand">Generar Reporte 360°</strong> para visualizar el dashboard completo y descargarlo en PDF ejecutivo de 8 páginas o Excel BI de 9 hojas.
           </p>
           <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3 max-w-3xl mx-auto text-left">
             {[
@@ -639,12 +696,19 @@ export default function IntelligenceReportStudio() {
                   <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
                     {report.meta.jurisdiction} · {report.meta.periodLabel}
                   </span>
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-slate-200">
+                    {report.meta.serviceFilter === 'Todas' ? '3 Áreas: M&A · Financiamientos · Emisiones' : `Área: ${report.meta.serviceFilter}`}
+                  </span>
                   <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-mono text-slate-300">
                     {report.meta.reportId}
                   </span>
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  {report.meta.firmBaseName}
+                  {report.meta.allSedesIncluded
+                    ? report.meta.firmBaseName
+                    : (report.meta.selectedSedesLabels.length === 1
+                      ? report.meta.selectedSedesLabels[0]
+                      : `${report.meta.firmBaseName} (${report.meta.selectedSedesLabels.length} sedes)`)}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1">
                   Sedes: {report.meta.allSedesIncluded ? `Todas consolidadas (${report.meta.selectedSedesLabels.length})` : report.meta.selectedSedesLabels.join(' · ')}
@@ -685,6 +749,47 @@ export default function IntelligenceReportStudio() {
                   <div className="text-[11px] text-slate-300 mt-0.5 truncate">{k.sub}</div>
                 </div>
               ))}
+            </div>
+
+            {/* Per-Area Breakdown Strip: Monto Acumulado · Posición Ranking · Ticket Promedio */}
+            <div className="mt-5 pt-4 border-t border-white/10">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2.5">
+                Desglose por Área Transaccional — Monto Acumulado · Posición en Ranking · Ticket Promedio
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {report.serviceMix.map(s => (
+                  <div key={s.service} className="rounded-xl bg-white/[0.06] border border-white/10 border-t-2 border-t-[#E05C50] p-3.5">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-sm font-bold text-white">{s.service}</span>
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                        {s.firmDeals} ops ({s.firmMarketShareDealsPct}%)
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">Monto Acumulado</span>
+                        <span className="font-bold text-white">{fmtUsd(s.firmValue)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">Posición en Área</span>
+                        <span className="font-bold text-[#FCA5A5]">
+                          {s.firmRankByDeals ? `#${s.firmRankByDeals} Vol` : '—'} · {s.firmRankByValue ? `#${s.firmRankByValue} Val` : '—'}
+                          <span className="font-normal text-slate-400"> (de {s.activeFirmsInService})</span>
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">Ticket Promedio</span>
+                        <span className="font-semibold text-white">
+                          {fmtUsd(s.firmAvgTicket)} <span className="text-slate-400 font-normal">(Mkt {fmtUsd(s.marketAvgTicket)})</span>
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 pt-0.5">
+                        {s.firmPublicDeals} públicas · {s.firmConfidentialDeals} confidenciales
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -875,15 +980,27 @@ export default function IntelligenceReportStudio() {
               <div className="space-y-4">
                 {report.serviceMix.map(s => (
                   <div key={s.service} className="rounded-xl border border-border p-4 bg-background/60">
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="font-bold text-foreground">{s.service}</span>
                       <span className="text-xs font-bold text-brand">
-                        {s.firmDeals} ops · {fmtUsd(s.firmValue)} {s.firmRankByDeals ? `(Rank #${s.firmRankByDeals})` : ''}
+                        {s.firmDeals} ops ({s.firmPublicDeals} púb / {s.firmConfidentialDeals} conf) · {fmtUsd(s.firmValue)}
                       </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-muted-foreground mb-2">
+                      <div>
+                        Posición: <strong className="text-foreground">{s.firmRankByDeals ? `#${s.firmRankByDeals} Vol` : '—'} / {s.firmRankByValue ? `#${s.firmRankByValue} Val` : '—'}</strong>
+                        <span className="text-[11px]"> (de {s.activeFirmsInService})</span>
+                      </div>
+                      <div>
+                        Ticket Firma: <strong className="text-foreground">{fmtUsd(s.firmAvgTicket)}</strong>
+                      </div>
+                      <div>
+                        Ticket Mkt: <strong className="text-foreground">{fmtUsd(s.marketAvgTicket)}</strong>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-3 text-xs text-muted-foreground mb-2">
                       <div>Mix Firma: <strong className="text-foreground">{s.firmMixPct}%</strong></div>
-                      <div>Mix Mercado: <strong className="text-foreground">{s.marketMixPct}%</strong> (Cuota: {s.firmMarketShareDealsPct}%)</div>
+                      <div>Mix Mercado: <strong className="text-foreground">{s.marketMixPct}%</strong> (Cuota Vol: <strong className="text-foreground">{s.firmMarketShareDealsPct}%</strong>)</div>
                     </div>
                     <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
                       <div className="h-full bg-brand rounded-full" style={{ width: `${Math.min(s.firmMixPct, 100)}%` }} />
